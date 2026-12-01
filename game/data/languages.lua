@@ -14,11 +14,11 @@ local CREDITS_EN = {
 }
 local CREDITS_UA = {
 	"Проект створено за допомогою OpenCode, ChatGPT, Gemini",
-	"та мною, людиною на ім'я Max Rietendak.",
+	"та мною, людиною на ім'я Макс Стрихарчук.",
 }
 local CREDITS_PL = {
 	"Projekt stworzony z pomocą OpenCode, ChatGPT, Gemini",
-	"oraz ja, człowiek o imieniu Max Rietendak.",
+	"oraz ja, człowiek o imieniu Max Strzehowski.",
 }
 --[[ Test language: visible [test] markers make missing translations obvious.
 local CREDITS_TEST = {
