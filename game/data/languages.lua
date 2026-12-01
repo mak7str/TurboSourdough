@@ -2,7 +2,8 @@
 --   language -> section -> key = translated string
 -- Every language MUST have the same keys, otherwise Localization.get() falls
 -- back to the key name (e.g. "credits" printed on screen) instead of text.
-local version = "1.26"
+local ok, v = pcall(require, "version")
+local version = ok and v or "dev"
 
 -- Rows are kept in local tables because table.concat needs a real table.
 -- The old line `text = table.concat(CREDITS_ROWS, "\n")` used an undefined
