@@ -4,7 +4,7 @@ set -eu
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
-COUNT=$(($(git rev-list --count HEAD) + 1))
+COUNT=$(git rev-list --count HEAD)
 YY=$(git log -1 --format=%cd --date=format:%y HEAD)
 VERSION="${COUNT}-${YY}"
 
@@ -12,6 +12,6 @@ printf 'return "%s"\n' "$VERSION" > "$ROOT/game/version.lua"
 git add "$ROOT/game/version.lua"
 
 if ! git diff --cached --quiet -- "$ROOT/game/version.lua"; then
-	git commit -m "chore: bump version to ${VERSION}" >/dev/null
+	git commit --amend --no-edit --no-verify >/dev/null
 	echo "Version bumped to ${VERSION}"
 fi
