@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
+set -eu
 
-cd "$(dirname "$0")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APPIMAGE="$HERE/love-11.5-x86_64.AppImage"
+ENGINE="$HERE/engine/linux-x86_64"
 
-APPIMAGE=./love-11.5-x86_64.AppImage
-
-if [ -x ./squashfs-root/AppRun ]; then
-    exec ./squashfs-root/AppRun ./game
+if [ ! -x "$ENGINE/AppRun" ]; then
+    if [ ! -f "$APPIMAGE" ]; then
+        echo "Missing engine and $APPIMAGE" >&2
+        echo "Restore love-11.5-x86_64.AppImage or LÖVE 11.5." >&2
+        exit 1
+    fi
+    cd "$HERE"
+    "$APPIMAGE" --appimage-extract >/dev/null
+    mkdir -p "$HERE/engine"
+    rm -rf "$ENGINE"
+    mv "$HERE/squashfs-root" "$ENGINE"
 fi
 
-if "$APPIMAGE" ./game 2>/dev/null; then
-    exit 0
-fi
-
-"$APPIMAGE" --appimage-extract >/dev/null
-exec ./squashfs-root/AppRun ./game
+exec "$ENGINE/AppRun" "$HERE/game"
