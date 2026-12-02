@@ -1,11 +1,14 @@
 local config = require("general")
 local StateManager = require("src.core.state_manager")
 local Survival = require("src.states.survival")
+local Home = require("src.levels.home")
 local Button = require("src.ui.button")
 local Localization = require("src.core.localization")
 local Resources = require("src.core.resources")
 local UIScale = require("src.core.ui_scale")
 local UINavigation = require("src.core.ui_navigation")
+
+local GRID_COLUMNS = 2
 
 local Play = {}
 Play.__index = Play
@@ -33,10 +36,8 @@ function Play.new(settings, returnToMenu)
 	self.titleText = Localization.get("playsingle", "title")
 	self.subtitleText = Localization.get("playsingle", "subtitle")
 
-	-- CAMPAIGN and SURVIVAL are the gametype choices you already typed.
-	-- SHOP and HOME are the other two doors. All four are placeholders:
-	-- a click only shows a status message for now.
-	self.hubButtons = {
+	-- SECTION 1: game modes. These keep the standard wide menu shape.
+	self.modeButtons = {
 		Button.new({
 			label = "campaign",
 			action = function()
@@ -53,19 +54,35 @@ function Play.new(settings, returnToMenu)
 				end))
 			end,
 		}),
+	}
+
+	-- SECTION 2: Home and Shop. These are destinations rather than game
+	-- modes, so they get larger square buttons.
+	self.roomButtons = {
+		Button.new({
+			label = "home",
+			action = function()
+				StateManager.switch(Home.new(self.settings, function()
+					StateManager.switch(Play.new(self.settings, self.returnToMenu))
+				end))
+			end,
+		}),
 		Button.new({
 			label = "shop",
 			action = function()
 				self:showComingSoon()
 			end,
 		}),
-		Button.new({
-			label = "home",
-			action = function()
-				self:showComingSoon()
-			end,
-		}),
 	}
+
+	-- Combined list used by label updates and mouse clicks.
+	self.hubButtons = {}
+	for _, button in ipairs(self.modeButtons) do
+		table.insert(self.hubButtons, button)
+	end
+	for _, button in ipairs(self.roomButtons) do
+		table.insert(self.hubButtons, button)
+	end
 
 	-- BACK is a shared word, so it comes from the options section.
 	self.backButton = Button.new({
@@ -84,7 +101,8 @@ function Play.new(settings, returnToMenu)
 	end
 	table.insert(self.focusButtons, self.backButton)
 
-	self.selected = 0 -- 0 = mouse is driving; down/up starts keyboard focus.
+	self.selected = 0 -- 0 = mouse is driving; an arrow starts keyboard focus.
+	self.gridColumn = 1 -- where to return from Back with Up
 	self.status = ""
 	self.fadeTimer = 0
 
@@ -102,15 +120,37 @@ function Play:layout()
 	local width, height = UIScale.size(self.settings)
 	local menu = config.menu
 
-	-- Four hub buttons stack in the middle. BACK sits bottom-left,
-	-- the same way Credits does.
-	local totalHeight = (#self.hubButtons * menu.buttonHeight) + ((#self.hubButtons - 1) * menu.buttonSpacing)
-	local startY = (height - totalHeight) / 2 + 55
+	local gap = menu.buttonSpacing
+	local modeWidth = math.min(menu.buttonWidth, (width - 120 - gap) / 2)
 
-	for i, button in ipairs(self.hubButtons) do
-		button.x = (width - button.width) / 2
-		button.y = startY + (i - 1) * (menu.buttonHeight + menu.buttonSpacing)
+	local modeTotalWidth = (#self.modeButtons * modeWidth) + ((#self.modeButtons - 1) * gap)
+	local modeStartX = (width - modeTotalWidth) / 2
+	local modeY = height * 0.35
+
+	for i, button in ipairs(self.modeButtons) do
+		button.width = modeWidth
+		button.height = menu.buttonHeight
+		button.x = modeStartX + (i - 1) * (modeWidth + gap)
+		button.y = modeY
 	end
+
+	-- Square destinations: noticeably larger than the mode buttons.
+	local square = math.max(120, math.min(width * 0.11, height * 0.20, 220))
+	local roomGap = gap * 1.5
+	local roomTotalWidth = (#self.roomButtons * square) + ((#self.roomButtons - 1) * roomGap)
+	local roomStartX = (width - roomTotalWidth) / 2
+	local roomY = height * 0.53
+
+	self.roomSectionY = roomY - self.smallFont:getHeight() - 10
+
+	for i, button in ipairs(self.roomButtons) do
+		button.width = square
+		button.height = square
+		button.x = roomStartX + (i - 1) * (square + roomGap)
+		button.y = roomY
+	end
+
+	self.modeSectionY = modeY - self.smallFont:getHeight() - 10
 
 	self.backButton.x = 40
 	self.backButton.y = height - self.backButton.height - 35
@@ -136,7 +176,10 @@ function Play:frameUpdate(frameDt)
 	end
 	self.backButton.label = Localization.get("options", "back")
 
-	UINavigation.linear.updateHover(self, frameDt, mouseX, mouseY, {
+	self.modeSectionText = Localization.get("playsingle", "sectionModes")
+	self.roomSectionText = Localization.get("playsingle", "sectionHome")
+
+	UINavigation.grid.updateHover(self, frameDt, mouseX, mouseY, {
 		items = self.focusButtons,
 	})
 end
@@ -162,9 +205,22 @@ function Play:draw()
 		love.graphics.printf(self.status, 0, height * 0.28, width, "center")
 	end
 
-	for _, button in ipairs(self.hubButtons) do
+	love.graphics.setFont(self.smallFont)
+	love.graphics.setColor(config.menu.mutedColor)
+	love.graphics.printf(self.modeSectionText, 0, self.modeSectionY, width, "center")
+
+	for _, button in ipairs(self.modeButtons) do
 		button:draw(self.buttonFont)
 	end
+
+	love.graphics.setFont(self.smallFont)
+	love.graphics.setColor(config.menu.mutedColor)
+	love.graphics.printf(self.roomSectionText, 0, self.roomSectionY, width, "center")
+
+	for _, button in ipairs(self.roomButtons) do
+		button:draw(self.buttonFont)
+	end
+
 	self.backButton:draw(self.smallFont)
 
 	love.graphics.setColor(1, 1, 1, 1)
@@ -175,13 +231,18 @@ function Play:mousepressed(x, y, button)
 		return
 	end
 
-	UINavigation.linear.clearFocus(self)
-	UINavigation.linear.clickAll(self, x, y, self.focusButtons)
+	UINavigation.grid.clearFocus(self)
+	UINavigation.grid.clickAll(self, x, y, self.focusButtons)
 end
 
 function Play:keypressed(key)
-	UINavigation.linear.keypressed(self, key, {
+	-- Arrows move left/right inside a row (modes, then rooms), up/down
+	-- between the two rows. Down from the rooms goes to Back; Up from
+	-- Back returns to that column.
+	UINavigation.grid.keypressed(self, key, {
 		items = self.focusButtons,
+		gridCount = #self.hubButtons,
+		columns = GRID_COLUMNS,
 		onEscape = function(state)
 			state:returnToMenu()
 		end,

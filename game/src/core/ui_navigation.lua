@@ -4,8 +4,8 @@
 -- States only describe their widgets and call these functions.
 --
 -- Three presets:
---   linear - one focus list: Menu, Play, Credits
---   grid   - rows / columns + optional tail button: Survival
+--   linear - one focus list: Menu, Credits
+--   grid   - rows / columns + optional tail button: Play, Survival
 --   areas  - tabs / controls / footer: Options
 --
 -- Nothing here touches game time. Hover uses frameDt from frameUpdate();

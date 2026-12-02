@@ -46,6 +46,9 @@ return {
 			title = "WHAT ARE WE PLAYING?",
 			subtitle = "Choose a game mode",
 
+			sectionModes = "GAME MODES",
+			sectionHome = "HOME & SHOP",
+
 			campaign = "CAMPAIGN",
 			survival = "SURVIVAL",
 			shop = "SHOP",
@@ -114,6 +117,9 @@ return {
 			title = "В ШО ГРАЄМО?",
 			subtitle = "Обирай режим гри",
 
+			sectionModes = "РЕЖИМИ ГРИ",
+			sectionHome = "ХАТА ТА МАГАЗИН",
+
 			campaign = "КАМПАНІЯ",
 			survival = "ВИЖИВАННЯ",
 			shop = "МАГАЗИН",
@@ -180,6 +186,9 @@ return {
 		playsingle = {
 			title = "W CO GRAMY?",
 			subtitle = "Wybierz tryb gry",
+
+			sectionModes = "TRYBY GRY",
+			sectionHome = "DOM I SKLEP",
 
 			campaign = "KAMPANIA",
 			survival = "PRZETRWANIE",
