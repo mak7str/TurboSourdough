@@ -2,6 +2,7 @@ local config = require("general")
 local Button = require("src.ui.button")
 local Localization = require("src.core.localization")
 local Resources = require("src.core.resources")
+local Settings = require("src.core.settings")
 
 -- Lobby navigation is split into two independent focus groups:
 --   1) the PLAY section (Multiplayer / PLAY / Play Setup)
@@ -68,11 +69,28 @@ function NavigationBar.new(settings, callbacks)
 	self.left = createSection(LEFT_BUTTONS, self.callbacks)
 	self.right = createSection(RIGHT_BUTTONS, self.callbacks)
 
-	-- Bottom focus row follows the visual order: left group, right group.
+	-- Language flag changer in the empty middle section at center,
+	-- same behaviour as the flag in menu.lua. Selectable like any button.
+	self.languageButton = Button.new({
+		label = "",
+		action = function()
+			self:cycleLanguage()
+		end,
+	})
+
+	-- Flag images per language.
+	self.flags = {}
+	for _, language in ipairs(config.language.available) do
+		self.flags[language] = Resources.image("assets/images/flags/" .. language .. "-flag.png")
+	end
+
+	-- Bottom focus row follows the visual order:
+	-- left group, middle flag, right group.
 	self.bottom = {}
 	for _, button in ipairs(self.left) do
 		table.insert(self.bottom, button)
 	end
+	table.insert(self.bottom, self.languageButton)
 	for _, button in ipairs(self.right) do
 		table.insert(self.bottom, button)
 	end
@@ -107,12 +125,14 @@ end
 
 function NavigationBar:updateLabels()
 	for _, button in ipairs(self.allButtons) do
-		button.label = Localization.get(button.labelSection, button.labelKey)
+		if button.labelKey then
+			button.label = Localization.get(button.labelSection, button.labelKey)
+		end
 	end
 
-	-- Current gamemode, shown above the big PLAY button.
-	local play = self.settings.play or {}
-	local mode = play.gamemode or config.play.defaultMode or "random"
+	-- Current gamemode, shown as a subtitle inside the big PLAY button.
+	local settingsPlay = self.settings.play or {}
+	local mode = settingsPlay.gamemode or config.play.defaultMode or "random"
 	local modeKey = tostring(mode)
 	local modeLabel = Localization.get("play", modeKey)
 
@@ -122,6 +142,31 @@ function NavigationBar:updateLabels()
 	end
 
 	self.gameModeText = string.upper(modeLabel)
+
+	local playButton = self.playSection[2]
+	if playButton then
+		playButton.subtitle = self.gameModeText
+	end
+end
+
+-- Same language cycling as the flag button in menu.lua.
+function NavigationBar:cycleLanguage()
+	local available = config.language.available
+	local currentLanguage = Localization.getLanguage()
+
+	for i, language in ipairs(available) do
+		if language == currentLanguage then
+			Localization.setLanguage(available[i % #available + 1])
+			break
+		end
+	end
+
+	if self.settings then
+		self.settings.language = Localization.getLanguage()
+		Settings.save(self.settings)
+	end
+
+	self:updateLabels()
 end
 
 function NavigationBar:layout(width, height)
@@ -213,14 +258,36 @@ function NavigationBar:layout(width, height)
 	self.fonts.nav = font(19)
 	self.fonts.play = font(38)
 	self.fonts.gameMode = font(16)
+	self.fonts.version = font(14)
 
-	-- Added current-gamemode variable above the big PLAY button.
-	local gameModeHeight = self.fonts.gameMode:getHeight()
-	local gameModeGap = 4 * scale
-	local gameModeY = play.y - gameModeHeight - gameModeGap
+	-- Current gamemode subtitle inside the big PLAY button.
+	play.subtitleFont = self.fonts.gameMode
 
 	-- Keep the public top for lobby status text above the whole PLAY section.
-	self.playTop = gameModeY
+	self.playTop = play.y
+
+	-- Empty middle section at center: version on top, flag changer below.
+	local leftEnd = margin + #self.left * bottomWidth + (#self.left - 1) * spacing
+	local middleX = leftEnd + spacing
+	local middleWidth = math.max(0, rightX - spacing - middleX)
+	local centerX = middleX + middleWidth / 2
+
+	local flagSize = math.max(12, math.floor(26 * scale))
+	local versionGap = math.max(2, math.floor(3 * scale))
+	local versionHeight = self.fonts.version:getHeight()
+	local stackHeight = versionHeight + versionGap + flagSize
+	local stackTop = bottomY + (bottomHeight - stackHeight) / 2
+
+	self.flagSize = flagSize
+	self.middleX = middleX
+	self.middleWidth = middleWidth
+	self.versionY = stackTop
+
+	local languageButton = self.languageButton
+	languageButton.width = flagSize
+	languageButton.height = flagSize
+	languageButton.x = centerX - flagSize / 2
+	languageButton.y = stackTop + versionHeight + versionGap
 end
 
 function NavigationBar:draw()
@@ -233,7 +300,10 @@ function NavigationBar:draw()
 	love.graphics.setColor(colors.border)
 	love.graphics.rectangle("line", 0, self.barY, self.width, self.barHeight)
 
-	for _, button in ipairs(self.bottom) do
+	for _, button in ipairs(self.left) do
+		button:draw(self.fonts.nav)
+	end
+	for _, button in ipairs(self.right) do
 		button:draw(self.fonts.nav)
 	end
 
@@ -242,23 +312,44 @@ function NavigationBar:draw()
 	self.playSection[2]:draw(self.fonts.play)
 	self.playSection[3]:draw(self.fonts.nav)
 
-	-- Current gamemode label above big PLAY.
-	local play = self.playSection[2]
-	local muted = colors.muted
-	local gameModeHeight = self.fonts.gameMode:getHeight()
-	local gameModeGap = 4 * self.scale
-	local gameModeY = play.y - gameModeHeight - gameModeGap
-
-	love.graphics.setFont(self.fonts.gameMode)
-	love.graphics.setColor(muted[1], muted[2], muted[3], muted[4] or 1)
-	love.graphics.printf(self.gameModeText, play.x, gameModeY, play.width, "center")
-
 	-- Small ready lamp on the primary action.
+	local play = self.playSection[2]
 	local lamp = math.max(3, 6 * self.scale)
 	local green = colors.green
 
 	love.graphics.setColor(green)
 	love.graphics.rectangle("fill", play.x + play.width - lamp - 9 * self.scale, play.y + 9 * self.scale, lamp, lamp)
+
+	-- Empty middle section at center: version + language flag changer.
+	local muted = colors.muted
+
+	love.graphics.setFont(self.fonts.version)
+	love.graphics.setColor(muted[1], muted[2], muted[3], muted[4] or 1)
+	love.graphics.printf(Localization.get("menu", "version"), self.middleX, self.versionY, self.middleWidth, "center")
+
+	-- Language flag (same look as menu.lua); highlight when selected or hovered.
+	local languageButton = self.languageButton
+	local flag = self.flags[Localization.getLanguage()]
+
+	if flag then
+		local flagMaxSize = self.flagSize
+		local flagScale = math.min(flagMaxSize / flag:getWidth(), flagMaxSize / flag:getHeight())
+		local flagWidth = flag:getWidth() * flagScale
+		local flagHeight = flag:getHeight() * flagScale
+
+		local flagX = languageButton.x + (languageButton.width - flagWidth) / 2
+		local flagY = languageButton.y + (languageButton.height - flagHeight) / 2
+
+		if languageButton.selected or languageButton.hover > 0 then
+			local alpha = math.max(languageButton.selected and 1 or 0, languageButton.hover)
+
+			love.graphics.setColor(0.8, 0.2, 1, alpha)
+			love.graphics.rectangle("line", flagX - 4, flagY - 4, flagWidth + 8, flagHeight + 8, 4, 4)
+		end
+
+		love.graphics.setColor(1, 1, 1, 1)
+		love.graphics.draw(flag, flagX, flagY, 0, flagScale, flagScale)
+	end
 
 	love.graphics.setColor(1, 1, 1, 1)
 end

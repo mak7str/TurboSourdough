@@ -52,7 +52,7 @@ return {
 			options = "OPTIONS",
 			credits = "CREDITS",
 			exit = "EXIT",
-			exitConfirmation = "EXIT PROJECT ZERO?",
+			exitConfirmation = "EXIT TURBO SOURDOUGH?",
 			gameplayUnavailable = "GAMEPLAY IS NOT AVAILABLE YET",
 		},
 
@@ -146,13 +146,13 @@ return {
 			profile = "ПРОФІЛЬ",
 			equipment = "СПОРЯДЖЕННЯ",
 			shop = "МАГАЗИН",
-			multiplayer = "МУЛЬТИГРАВЕЦЬ",
+			multiplayer = "МУЛЬТИПЛЕЄР",
 			play = "ГРАТИ",
 			playSetup = "НАЛАШТУВАННЯ ГРИ",
 			options = "НАЛАШТУВАННЯ",
 			credits = "АВТОРИ",
 			exit = "ВИХІД",
-			exitConfirmation = "ВИЙТИ З PROJECT ZERO?",
+			exitConfirmation = "ВИЙТИ З TURBO SOURDOUGH?",
 			gameplayUnavailable = "ГЕЙМПЛЕЙ ЩЕ НЕДОСТУПНИЙ",
 		},
 
@@ -253,7 +253,7 @@ return {
 			options = "OPCJE",
 			credits = "TWÓRCY",
 			exit = "WYJŚCIE",
-			exitConfirmation = "WYJŚĆ Z PROJECT ZERO?",
+			exitConfirmation = "WYJŚĆ Z TURBO SOURDOUGH?",
 			gameplayUnavailable = "ROZGRYWKA NIE JEST JESZCZE DOSTĘPNA",
 		},
 

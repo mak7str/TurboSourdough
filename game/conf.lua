@@ -1,7 +1,7 @@
 local config = require("general")
 
 function love.conf(t)
-	t.identity = "project_zero"
+	t.identity = "TURBO_SOURDOUGH"
 
 	t.window.title = config.window.title
 	t.window.width = config.window.width

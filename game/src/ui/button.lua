@@ -22,6 +22,9 @@ function Button.new(options)
 	self.chosen = false
 	self.dimmed = options.dimmed or false
 	self.style = options.style
+	-- Optional subtitle rendered right under the label inside the button.
+	self.subtitle = options.subtitle
+	self.subtitleFont = options.subtitleFont
 	self.activateTimer = 0
 
 	return self
@@ -139,16 +142,37 @@ function Button:drawStyled(font)
 
 	local textColor = self.dimmed and style.mutedText or style.text
 
-	love.graphics.setFont(font)
 	love.graphics.setColor(textColor[1], textColor[2], textColor[3], textColor[4])
 
-	love.graphics.printf(
-		self.label,
-		self.x + 8,
-		self.y + (self.height - font:getHeight()) / 2,
-		self.width - 16,
-		"center"
-	)
+	local subtitle = self.subtitle
+
+	if subtitle and subtitle ~= "" then
+		-- Title and subtitle stacked together, centered in the button.
+		local subtitleFont = self.subtitleFont or font
+		local titleHeight = font:getHeight()
+		local subtitleHeight = subtitleFont:getHeight()
+		local gap = math.max(1, math.floor(titleHeight * 0.12))
+		local totalHeight = titleHeight + gap + subtitleHeight
+		local top = self.y + (self.height - totalHeight) / 2
+
+		love.graphics.setFont(font)
+		love.graphics.printf(self.label, self.x + 8, top, self.width - 16, "center")
+
+		local subtitleColor = style.mutedText or textColor
+
+		love.graphics.setFont(subtitleFont)
+		love.graphics.setColor(subtitleColor[1], subtitleColor[2], subtitleColor[3], subtitleColor[4] or 1)
+		love.graphics.printf(subtitle, self.x + 8, top + titleHeight + gap, self.width - 16, "center")
+	else
+		love.graphics.setFont(font)
+		love.graphics.printf(
+			self.label,
+			self.x + 8,
+			self.y + (self.height - font:getHeight()) / 2,
+			self.width - 16,
+			"center"
+		)
+	end
 end
 
 function Button:draw(font)
