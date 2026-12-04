@@ -223,7 +223,7 @@ function Credits:keyreleased(key)
 	-- LÖVE fires keypressed repeatedly while a key is held (OS key repeat).
 	-- Tracking keyreleased is what makes "hold to boost, release to reset"
 	-- reliable instead of one bump per repeat event.
-	if key == "return" or key == "kpenter" then
+	if key == "return" or key == "kpenter" or key == "space" then
 		self:releaseBoost()
 	end
 end

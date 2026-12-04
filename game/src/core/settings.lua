@@ -1,3 +1,5 @@
+local config = require("general")
+
 local Settings = {}
 
 local saveFile = "settings.txt"
@@ -19,6 +21,13 @@ function Settings.load(config)
 		masterVolume = config.audio.masterVolume,
 		sfxVolume = config.audio.sfxVolume,
 		musicVolume = config.audio.musicVolume,
+
+		-- Persisted PLAY SETUP configuration. It is deliberately separate
+		-- from any running session.
+		play = {
+			gamemode = config.play.defaultMode,
+			map = config.play.defaultMap,
+		},
 	}
 
 	local contents = love.filesystem.read(saveFile)
@@ -31,7 +40,9 @@ function Settings.load(config)
 	print("Settings.txt found!")
 
 	for line in contents:gmatch("[^\r\n]+") do
-		local key, value = line:match("^(%w+)=(.+)$")
+		-- Dotted keys keep the existing flat file format while giving the
+		-- play configuration its own [play] section in memory.
+		local key, value = line:match("^([%w%.]+)=(.+)$")
 
 		if key == "language" then
 			settings.language = value
@@ -61,6 +72,10 @@ function Settings.load(config)
 			settings.sfxVolume = tonumber(value) or settings.sfxVolume
 		elseif key == "musicVolume" then
 			settings.musicVolume = tonumber(value) or settings.musicVolume
+		elseif key == "play.gamemode" then
+			settings.play.gamemode = value
+		elseif key == "play.map" then
+			settings.play.map = value
 		end
 	end
 
@@ -69,8 +84,10 @@ end
 
 -- Write settings to disk.
 function Settings.save(settings)
+	local play = settings.play or {}
+
 	local contents = string.format(
-		"language=%s\nresolution=%dx%d\nfullscreen=%s\nvsync=%d\nfpsLimit=%d\nshowFPS=%s\nmenuScale=%d\nmasterVolume=%.2f\nsfxVolume=%.2f\nmusicVolume=%.2f",
+		"language=%s\nresolution=%dx%d\nfullscreen=%s\nvsync=%d\nfpsLimit=%d\nshowFPS=%s\nmenuScale=%d\nmasterVolume=%.2f\nsfxVolume=%.2f\nmusicVolume=%.2f\nplay.gamemode=%s\nplay.map=%s",
 		settings.language,
 		settings.width,
 		settings.height,
@@ -81,7 +98,9 @@ function Settings.save(settings)
 		settings.menuScale,
 		settings.masterVolume,
 		settings.sfxVolume,
-		settings.musicVolume
+		settings.musicVolume,
+		play.gamemode or config.play.defaultMode,
+		play.map or config.play.defaultMap
 	)
 
 	return love.filesystem.write(saveFile, contents)
@@ -104,6 +123,11 @@ function Settings.reset(config)
 		masterVolume = config.audio.masterVolume,
 		sfxVolume = config.audio.sfxVolume,
 		musicVolume = config.audio.musicVolume,
+
+		play = {
+			gamemode = config.play.defaultMode,
+			map = config.play.defaultMap,
+		},
 	}
 
 	-- BUG FIX: this save was commented out, so Reset only changed the values

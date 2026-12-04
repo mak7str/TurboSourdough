@@ -62,6 +62,56 @@ config.menu = {
 	designHeight = 1080,
 }
 
+config.play = {
+	-- Sentinels used when no explicit game mode or map is selected.
+	defaultMode = "random",
+	defaultMap = "random",
+}
+
+config.ui = {
+	-- Shared interface colour language. Existing screens keep using
+	-- config.menu colours; new industrial UI components read from here.
+	colors = {
+		cyan = { 0.20, 0.85, 0.90, 1 },
+		orange = { 0.95, 0.52, 0.14, 1 },
+		green = { 0.35, 0.78, 0.42, 1 },
+		red = { 0.82, 0.25, 0.22, 1 },
+		navy = { 0.12, 0.20, 0.38, 1 },
+		text = { 0.90, 0.89, 0.84, 1 },
+		muted = { 0.55, 0.56, 0.55, 1 },
+		panel = { 0.055, 0.060, 0.065, 0.97 },
+		panelAlt = { 0.075, 0.080, 0.085, 0.98 },
+		border = { 0.22, 0.24, 0.24, 1 },
+	},
+
+	button = {
+		background = { 0.050, 0.055, 0.060, 0.96 },
+		hover = { 0.105, 0.130, 0.130, 0.98 },
+		selected = { 0.080, 0.160, 0.170, 1 },
+		border = { 0.22, 0.24, 0.24, 1 },
+		text = { 0.90, 0.89, 0.84, 1 },
+		mutedText = { 0.45, 0.46, 0.45, 1 },
+		accent = { 0.20, 0.85, 0.90, 1 },
+		pressed = { 0.95, 0.52, 0.14, 1 },
+	},
+}
+
+config.lobby = {
+	backgroundImage = "assets/textures/background/bricks.jpg",
+	backgroundTint = { 0.24, 0.24, 0.22, 1 },
+	backgroundShade = 0.45,
+	overlayAlpha = 0.60,
+
+	-- The bar uses the old 62 px button height reduced by 3 px.
+	navButtonHeight = 59,
+	-- Horizontal gap between bar buttons, also used above and below them.
+	navButtonSpacing = 16,
+	-- Bar height = button height + spacing above + spacing below.
+	navBarHeight = 59 + 16 * 2,
+	-- Shared clearance so overlay footers never sit on top of the lobby bar.
+	overlayFooterGap = 24,
+}
+
 config.audio = {
 	masterVolume = 1.0,
 	sfxVolume = 0.8,

@@ -42,6 +42,32 @@ return {
 			comingSoon = "Coming soon",
 		},
 
+		lobby = {
+			profile = "PROFILE",
+			equipment = "EQUIPMENT",
+			shop = "SHOP",
+			multiplayer = "MULTIPLAYER",
+			play = "PLAY",
+			playSetup = "PLAY SETUP",
+			options = "OPTIONS",
+			credits = "CREDITS",
+			exit = "EXIT",
+			exitConfirmation = "EXIT PROJECT ZERO?",
+			gameplayUnavailable = "GAMEPLAY IS NOT AVAILABLE YET",
+		},
+
+		play = {
+			title = "PLAY SETUP",
+			gameMode = "GAME MODE",
+			mapSelection = "MAP SELECTION",
+			backToLobby = "BACK TO LOBBY",
+			startGame = "START GAME",
+			random = "RANDOM",
+			survival = "SURVIVAL",
+			campaign = "CAMPAIGN",
+			noMaps = "NO MAPS DEFINED YET",
+		},
+
 		playsingle = {
 			title = "WHAT ARE WE PLAYING?",
 			subtitle = "Choose a game mode",
@@ -76,7 +102,7 @@ return {
 			sfxVolume = "SOUND EFFECTS",
 			musicVolume = "MUSIC",
 
-			back = "BACK TO MENU",
+			back = "BACK TO LOBBY",
 			apply = "APPLY",
 			reset = "RESET TO DEFAULTS",
 		},
@@ -85,6 +111,10 @@ return {
 			on = "YES",
 			off = "NO",
 			cancel = "CANCEL",
+			confirm = "CONFIRM",
+			comingSoon = "COMING SOON",
+			locked = "LOCKED",
+			unavailable = "UNAVAILABLE",
 			adaptive = "ADAPTIVE",
 			auto = "AUTO",
 		},
@@ -110,6 +140,32 @@ return {
 
 			version = "ВЕРСІЯ " .. version,
 			comingSoon = "Незабаром",
+		},
+
+		lobby = {
+			profile = "ПРОФІЛЬ",
+			equipment = "СПОРЯДЖЕННЯ",
+			shop = "МАГАЗИН",
+			multiplayer = "МУЛЬТИГРАВЕЦЬ",
+			play = "ГРАТИ",
+			playSetup = "НАЛАШТУВАННЯ ГРИ",
+			options = "НАЛАШТУВАННЯ",
+			credits = "АВТОРИ",
+			exit = "ВИХІД",
+			exitConfirmation = "ВИЙТИ З PROJECT ZERO?",
+			gameplayUnavailable = "ГЕЙМПЛЕЙ ЩЕ НЕДОСТУПНИЙ",
+		},
+
+		play = {
+			title = "НАЛАШТУВАННЯ ГРИ",
+			gameMode = "РЕЖИМ ГРИ",
+			mapSelection = "ВИБІР КАРТИ",
+			backToLobby = "НАЗАД ДО ЛОБІ",
+			startGame = "ПОЧАТИ ГРУ",
+			random = "ВИПАДКОВО",
+			survival = "ВИЖИВАННЯ",
+			campaign = "КАМПАНІЯ",
+			noMaps = "КАРТИ ЩЕ НЕ ДОДАНІ",
 		},
 
 		playsingle = {
@@ -147,7 +203,7 @@ return {
 			sfxVolume = "ЗВУКОВІ ЕФЕКТИ",
 			musicVolume = "МУЗИКА",
 
-			back = "ПОВЕРНУТИСЬ В МЕНЮ",
+			back = "НАЗАД ДО ЛОБІ",
 			apply = "ЗАСТОСУВАТИ",
 			reset = "СКИНУТИ ДО ЗАВОДСЬКИХ",
 		},
@@ -156,6 +212,10 @@ return {
 			on = "ТАК",
 			off = "НІ",
 			cancel = "СКАСУВАТИ",
+			confirm = "ПІДТВЕРДИТИ",
+			comingSoon = "НЕЗАБАРОМ",
+			locked = "ЗАБЛОКОВАНО",
+			unavailable = "НЕДОСТУПНО",
 			adaptive = "АДАПТИВНА",
 			auto = "АВТОМАТИЧНИЙ",
 		},
@@ -181,6 +241,32 @@ return {
 
 			version = "WERSJA " .. version,
 			comingSoon = "Wkrótce",
+		},
+
+		lobby = {
+			profile = "PROFIL",
+			equipment = "EKWIPUNEK",
+			shop = "SKLEP",
+			multiplayer = "MULTIPLAYER",
+			play = "GRAJ",
+			playSetup = "USTAWIENIA GRY",
+			options = "OPCJE",
+			credits = "TWÓRCY",
+			exit = "WYJŚCIE",
+			exitConfirmation = "WYJŚĆ Z PROJECT ZERO?",
+			gameplayUnavailable = "ROZGRYWKA NIE JEST JESZCZE DOSTĘPNA",
+		},
+
+		play = {
+			title = "USTAWIENIA GRY",
+			gameMode = "TRYB GRY",
+			mapSelection = "WYBÓR MAPY",
+			backToLobby = "POWRÓT DO LOBBY",
+			startGame = "ROZPOCZNIJ GRĘ",
+			random = "LOSOWO",
+			survival = "PRZETRWANIE",
+			campaign = "KAMPANIA",
+			noMaps = "BRAK ZDEFINIOWANYCH MAP",
 		},
 
 		playsingle = {
@@ -217,7 +303,7 @@ return {
 			sfxVolume = "EFEKTY DŹWIĘKOWE",
 			musicVolume = "MUZYKA",
 
-			back = "POWRÓT DO MENU",
+			back = "POWRÓT DO LOBBY",
 			apply = "ZASTOSUJ",
 			reset = "PRZYWRÓĆ USTAWIENIA",
 		},
@@ -226,6 +312,10 @@ return {
 			on = "TAK",
 			off = "NIE",
 			cancel = "ANULUJ",
+			confirm = "POTWIERDŹ",
+			comingSoon = "WKRÓTCE",
+			locked = "ZABLOKOWANE",
+			unavailable = "NIEDOSTĘPNE",
 			adaptive = "ADAPTACYJNA",
 			auto = "AUTO",
 		},
@@ -240,6 +330,10 @@ return {
 	-- `lang` is the name shown in the Options selector after switching.
 	test = {
 		menu = {},
+
+		lobby = {},
+
+		play = {},
 
 		playsingle = {}, -- same raw-key experiment as menu/options
 

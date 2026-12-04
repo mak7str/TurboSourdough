@@ -28,11 +28,26 @@ end
 local Options = {}
 Options.__index = Options
 
-function Options.new(settings, returnToMenu)
+function Options.new(settings, opts)
 	local self = setmetatable({}, Options)
 	self.ready = false
 	self.settings = settings
-	self.returnToMenu = returnToMenu
+
+	-- Backward compatible:
+	--   Options.new(settings, function() ... end)          -- old state usage
+	--   Options.new(settings, { onClose=..., asOverlay=... }) -- overlay/context usage
+	if type(opts) == "function" then
+		opts = { onClose = opts }
+	end
+	opts = opts or {}
+
+	self.onClose = opts.onClose
+	self.asOverlay = opts.asOverlay == true
+
+	-- ui_navigation.areas calls state:returnToMenu() on Escape.
+	self.returnToMenu = function()
+		self:close()
+	end
 
 	self.categories = { "preferences", "graphics", "audio" }
 	self.categoryIndex = 1
@@ -219,7 +234,7 @@ function Options:createControls()
 		width = 420,
 		height = 48,
 		action = function()
-			self:returnToMenu()
+			self:close()
 		end,
 	})
 
@@ -368,6 +383,14 @@ function Options:changeVsync(value)
 	end
 end
 
+function Options:close()
+	Settings.save(self.settings)
+
+	if self.onClose then
+		self.onClose()
+	end
+end
+
 function Options:leave()
 	Settings.save(self.settings)
 end
@@ -421,21 +444,30 @@ function Options:layout()
 	self.sfxSlider.y = height * 0.55
 	self.musicSlider.y = height * 0.67
 
-	-- Footer buttons
+	-- Footer buttons. As an overlay, keep them clear of the lobby's bottom bar.
+	local footerOffset = 35
+
+	if self.asOverlay then
+		local scale = math.min(width / config.menu.designWidth, height / config.menu.designHeight)
+		footerOffset = config.lobby.navBarHeight * scale + config.lobby.overlayFooterGap * scale
+	end
+
 	self.backButton.x = 40
-	self.backButton.y = height - self.backButton.height - 35
+	self.backButton.y = height - self.backButton.height - footerOffset
 
 	self.resetButton.x = width - self.resetButton.width - 40
-	self.resetButton.y = height - self.resetButton.height - 35
+	self.resetButton.y = height - self.resetButton.height - footerOffset
 end
 
 -- UPDATE
 
 -- COSMETICS ONLY. This was fixedUpdate(step) before; hold-repeat and hover
 -- are UI, so they must use real frameDt and ignore gamespeed.
-function Options:frameUpdate(frameDt)
-	local rawX, rawY = love.mouse.getPosition()
-	local mouseX, mouseY = UIScale.toLocal(rawX, rawY, self.settings)
+function Options:frameUpdate(frameDt, mouseX, mouseY)
+	if mouseX == nil or mouseY == nil then
+		local rawX, rawY = love.mouse.getPosition()
+		mouseX, mouseY = UIScale.toLocal(rawX, rawY, self.settings)
+	end
 
 	-- Focus flags + hover easing are shared with every other screen.
 	UINavigation.areas.updateHover(self, frameDt, mouseX, mouseY)
@@ -489,7 +521,12 @@ function Options:draw()
 
 	local colors = config.menu
 
-	love.graphics.clear(0.035, 0.035, 0.045)
+	if self.asOverlay then
+		love.graphics.setColor(0, 0, 0, config.lobby.overlayAlpha)
+		love.graphics.rectangle("fill", 0, 0, width, height)
+	else
+		love.graphics.clear(0.035, 0.035, 0.045)
+	end
 
 	love.graphics.setFont(self.titleFont)
 	love.graphics.setColor(colors.textColor)

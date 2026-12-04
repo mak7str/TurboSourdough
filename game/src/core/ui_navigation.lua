@@ -3,9 +3,10 @@
 -- All the "which button is focused / what does Enter do" mechanics live here.
 -- States only describe their widgets and call these functions.
 --
--- Three presets:
+-- Four presets:
 --   linear - one focus list: Menu, Credits
 --   grid   - rows / columns + optional tail button: Play, Survival
+--   rows   - independent irregular rows with focus memory: Lobby, Play Setup
 --   areas  - tabs / controls / footer: Options
 --
 -- Nothing here touches game time. Hover uses frameDt from frameUpdate();
@@ -17,7 +18,7 @@ local DOWN_KEYS = { down = true, s = true }
 local UP_KEYS = { up = true, w = true }
 local LEFT_KEYS = { left = true, a = true }
 local RIGHT_KEYS = { right = true, d = true }
-local ACTIVATE_KEYS = { ["return"] = true, kpenter = true, enter = true }
+local ACTIVATE_KEYS = { ["return"] = true, kpenter = true, enter = true, space = true }
 
 local function isDown(key)
 	return DOWN_KEYS[key] == true
@@ -262,6 +263,268 @@ function UINavigation.grid.keypressed(state, key, cfg)
 	end
 
 	return true
+end
+
+----------------------------------------------------------------------
+-- ROWS: irregular rows (lobby bar, play setup)
+----------------------------------------------------------------------
+
+UINavigation.rows = {}
+
+local function firstNonEmptyRow(rows, start)
+	local count = #rows
+
+	for i = 0, count - 1 do
+		local index = (start - 1 + i) % count + 1
+
+		if rows[index] and #rows[index] > 0 then
+			return index
+		end
+	end
+
+	return nil
+end
+
+local function nextNonEmptyRow(rows, from, direction)
+	local count = #rows
+
+	for i = 1, count do
+		local index = (from - 1 + direction * i) % count + 1
+
+		if rows[index] and #rows[index] > 0 then
+			return index
+		end
+	end
+
+	return nil
+end
+
+-- cfg fields:
+--   rows        = { { item, ... }, { item, ... }, ... }
+--   rowField    = focus row field (default: "selectedRow")
+--   colField    = focus column field (default: "selectedCol")
+--   initialRow / initialCol = where arrows start when nothing is focused
+--   onEscape / onMove / onActivate = same hooks as the other presets
+--   crossRows   = "vertical" / "horizontal" (default: "vertical"):
+--                 Up/Down switches rows, Left/Right moves inside a row.
+--                 "horizontal" swaps those axes.
+--   fixedEntry  = { [rowIndex] = colIndex }: always focus this column when
+--                 entering a row (e.g. the primary action in a section).
+--   rememberColumns = true: remember the last focused column in each row.
+--
+-- Only selectable items belong in `rows`. Locked cards can still be drawn
+-- and clicked by the owning state, but they never receive keyboard focus.
+function UINavigation.rows.keypressed(state, key, cfg)
+	cfg = cfg or {}
+
+	local rows = cfg.rows or {}
+
+	if #rows == 0 then
+		return false
+	end
+
+	state.keyboardNav = true
+
+	if key == "escape" then
+		if cfg.onEscape then
+			cfg.onEscape(state)
+		end
+		return true
+	end
+
+	local rowField = cfg.rowField or "selectedRow"
+	local colField = cfg.colField or "selectedCol"
+	local memoryField = cfg.columnMemoryField or (rowField .. "ColumnMemory")
+	local rowIndex = state[rowField] or 0
+	local colIndex = state[colField] or 0
+	local row = rows[rowIndex]
+	local valid = row and #row > 0 and colIndex >= 1 and colIndex <= #row
+
+	local function rememberColumn(index, column)
+		if not cfg.rememberColumns then
+			return
+		end
+
+		state[memoryField] = state[memoryField] or {}
+		state[memoryField][index] = column
+	end
+
+	local function resolveColumn(index, fallback)
+		local target = rows[index]
+
+		if not target or #target == 0 then
+			return 1
+		end
+
+		local fixed = cfg.fixedEntry and cfg.fixedEntry[index]
+
+		if fixed ~= nil then
+			return math.max(1, math.min(fixed, #target))
+		end
+
+		if cfg.rememberColumns then
+			local memory = state[memoryField] and state[memoryField][index]
+
+			if memory ~= nil then
+				return math.max(1, math.min(memory, #target))
+			end
+		end
+
+		return math.max(1, math.min(fallback or 1, #target))
+	end
+
+	if not valid then
+		rowIndex = firstNonEmptyRow(rows, cfg.initialRow or 1)
+
+		if not rowIndex then
+			return false
+		end
+
+		row = rows[rowIndex]
+		colIndex = resolveColumn(rowIndex, cfg.initialCol or 1)
+
+		state[rowField] = rowIndex
+		state[colField] = colIndex
+		rememberColumn(rowIndex, colIndex)
+
+		if cfg.onMove then
+			cfg.onMove(state, rowIndex, colIndex, row[colIndex])
+		end
+
+		if isActivate(key) then
+			local item = row[colIndex]
+
+			if cfg.onActivate then
+				cfg.onActivate(state, rowIndex, colIndex, item)
+			elseif item and item.click then
+				item:click(item.x + item.width / 2, item.y + item.height / 2)
+			end
+		elseif not (isLeft(key) or isRight(key) or isUp(key) or isDown(key)) then
+			return false
+		end
+
+		return true
+	end
+
+	if isActivate(key) then
+		local item = row[colIndex]
+
+		if cfg.onActivate then
+			cfg.onActivate(state, rowIndex, colIndex, item)
+		elseif item and item.click then
+			item:click(item.x + item.width / 2, item.y + item.height / 2)
+		end
+
+		return true
+	end
+
+	local crossRows = cfg.crossRows or "vertical"
+
+	if crossRows == "horizontal" then
+		if isUp(key) or isDown(key) then
+			colIndex = isUp(key) and (colIndex - 2) % #row + 1 or colIndex % #row + 1
+		elseif isLeft(key) or isRight(key) then
+			local direction = isLeft(key) and -1 or 1
+
+			rowIndex = nextNonEmptyRow(rows, rowIndex, direction)
+
+			if not rowIndex then
+				return false
+			end
+
+			row = rows[rowIndex]
+			colIndex = resolveColumn(rowIndex, colIndex)
+		else
+			return false
+		end
+	elseif isLeft(key) then
+		colIndex = (colIndex - 2) % #row + 1
+	elseif isRight(key) then
+		colIndex = colIndex % #row + 1
+	elseif isUp(key) or isDown(key) then
+		local direction = isUp(key) and -1 or 1
+
+		rowIndex = nextNonEmptyRow(rows, rowIndex, direction)
+
+		if not rowIndex then
+			return false
+		end
+
+		row = rows[rowIndex]
+		colIndex = resolveColumn(rowIndex, colIndex)
+	else
+		return false
+	end
+
+	state[rowField] = rowIndex
+	state[colField] = colIndex
+	rememberColumn(rowIndex, colIndex)
+
+	if cfg.onMove then
+		cfg.onMove(state, rowIndex, colIndex, row[colIndex])
+	end
+
+	return true
+end
+
+function UINavigation.rows.updateHover(state, frameDt, mouseX, mouseY, cfg)
+	cfg = cfg or {}
+
+	local rows = cfg.rows or {}
+	local rowField = cfg.rowField or "selectedRow"
+	local colField = cfg.colField or "selectedCol"
+	local mouseActive = state.keyboardNav ~= true
+
+	for rowIndex, row in ipairs(rows) do
+		for columnIndex, item in ipairs(row) do
+			if item and item.update then
+				local focused = rowIndex == state[rowField] and columnIndex == state[colField]
+
+				item.selected = focused
+				item.focused = focused
+				item:update(frameDt, mouseX, mouseY, mouseActive)
+			end
+		end
+	end
+end
+
+function UINavigation.rows.clearFocus(state, cfg)
+	cfg = cfg or {}
+	state.keyboardNav = false
+	state[cfg.rowField or "selectedRow"] = 0
+	state[cfg.colField or "selectedCol"] = 0
+end
+
+function UINavigation.rows.mousepressed(state, x, y, cfg)
+	cfg = cfg or {}
+
+	local rows = cfg.rows or {}
+	local rowField = cfg.rowField or "selectedRow"
+	local colField = cfg.colField or "selectedCol"
+	local memoryField = cfg.columnMemoryField or (rowField .. "ColumnMemory")
+
+	state.keyboardNav = false
+
+	for rowIndex, row in ipairs(rows) do
+		for columnIndex, item in ipairs(row) do
+			if item and item.contains and item:contains(x, y) then
+				if item.click and item:click(x, y) then
+					state[rowField] = rowIndex
+					state[colField] = columnIndex
+
+					if cfg.rememberColumns then
+						state[memoryField] = state[memoryField] or {}
+						state[memoryField][rowIndex] = columnIndex
+					end
+					return true
+				end
+
+				return false
+			end
+		end
+	end
+
+	return false
 end
 
 ----------------------------------------------------------------------

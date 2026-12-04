@@ -6,7 +6,7 @@ local Resources = require("src.core.resources")
 local StateManager = require("src.core.state_manager")
 local Clock = require("src.core.clock")
 local UIScale = require("src.core.ui_scale")
-local Menu = require("src.states.menu")
+local Lobby = require("src.states.lobby")
 
 local settings
 local fpsFont
@@ -44,7 +44,7 @@ function love.load()
 	-- at any speed.
 	Clock.setGamespeed(config.game.gamespeed)
 
-	StateManager.switch(Menu.new(settings))
+	StateManager.switch(Lobby.new(settings))
 end
 
 function love.update(frameDt)
