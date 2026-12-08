@@ -560,9 +560,12 @@ function NavigationBar:draw()
 	local baseCenterX = self.width / 2
 
 	local basePoints = {
-		baseCenterX, baseTop,
-		0, baseBottom,
-		self.width, baseBottom,
+		baseCenterX,
+		baseTop,
+		0,
+		baseBottom,
+		self.width,
+		baseBottom,
 	}
 
 	setColor(colors.panel)

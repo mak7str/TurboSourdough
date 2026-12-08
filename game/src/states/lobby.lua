@@ -83,7 +83,7 @@ function Lobby:layout()
 	self.width = width
 	self.height = height
 	self.scale = scale
-	self.statusFont = Resources.font(math.max(14, math.floor(24 * scale)))
+	self.statusFont = Resources.font(math.max(16, math.floor(24 * scale)))
 
 	self.navigationBar:layout(width, height)
 
@@ -202,7 +202,7 @@ function Lobby:draw()
 		love.graphics.printf(
 			self.status,
 			0,
-			self.navigationBar.playTop - self.statusFont:getHeight() - 12 * self.scale,
+			self.navigationBar.playTop - self.statusFont:getHeight() - 12 * self.scale - 140, -- raise coming-soon/status text above bar
 			width,
 			"center"
 		)

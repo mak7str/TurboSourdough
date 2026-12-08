@@ -6,8 +6,8 @@ local NavigationBar = {}
 NavigationBar.__index = NavigationBar
 
 local TEXTURE_PATH = "assets/textures/background/bartex.png"
-local TEXTURE_SCALE = 0.0325
-local LINE_THICKNESS = 25
+local TEXTURE_SCALE = 0.02
+local LINE_THICKNESS = 50
 local EDGE_MSAA = 4 -- multisample anti-aliasing for smooth textured edges
 local TEXSPEED = -0.1 -- texture flow speed in UV units per second (higher = faster)
 
@@ -175,9 +175,10 @@ local function buildMesh(points, thickness, texture, s)
 end
 
 local function buildPoints(w, h)
-	local ax, ay = (w / 2) - 555, h
-	local bx, by = (w / 2), h - 280
-	local cx, cy = (w / 2) + 555, h
+	local scale = math.min(w / 1920, h / 1080)
+	local ax, ay = (w / 2) - 555 * scale, h
+	local bx, by = (w / 2), h - 280 * scale
+	local cx, cy = (w / 2) + 555 * scale, h
 
 	local function bezierSegment(x1, y1, x2, y2, cpx, cpy, steps, includeLast)
 		local out = {}
@@ -237,12 +238,13 @@ local function makeFrameButton(options)
 		labelSection = options.labelSection,
 		labelKey = options.labelKey,
 		iconKey = options.iconKey,
+		iconPath = options.iconPath, -- center icon sprite path
 		action = options.action,
 
 		x = 0,
-		y = 0,
-		width = 128, -- 32 * 4
-		height = 128, -- 32 * 4
+		y = -30,
+		width = options.width or 160,
+		height = options.height or 160,
 
 		-- state (used by UINavigation.rows)
 		selected = false,
@@ -257,10 +259,11 @@ local function makeFrameButton(options)
 		-- Explicit regulation variables for each (wobble.lua module).
 		-- wobrate is animated wobble amount (on when selected). distortion is
 		-- the permanent base distortion amount (always on, from the beginning).
-		wobrate = 1.8, -- wobble amount/amplitude (animated)
+		wobrate = 0, -- current animated wobble amount (smoothed)
 		wobspeed = 2.5, -- wobble animation speed
 		wobseed = options.wobseed or 1.0, -- wobble seed/offset
 		wobphase = 0, -- wobble phase (advance with dt * wobspeed)
+		wobBlend = 0, -- 0..1 smooth start/stop blend
 
 		-- configured active amplitude (used when selected)
 		activeWobrate = options.wobrate or 1.8,
@@ -268,8 +271,11 @@ local function makeFrameButton(options)
 		-- permanent distortion rate (always on, makes each frame different)
 		distortion = options.distortion or 10,
 
-		-- extra sprite in center (add when ready):
-		-- sprite = Resources.image("assets/images/icons/" .. (options.iconKey or "") .. ".png"),
+		-- icon spin (focused = accelerate, unfocused = decelerate)
+		iconRotation = math.rad(0), -- start position (45 degrees)
+		iconSpinP = 0, -- 0..1 progress
+		rotationmaxspeed = options.rotationmaxspeed or 10, -- radians/sec
+		icon_size = options.icon_size or options.iconSize or 2.0, -- per-button icon size multiplier
 	}
 
 	function item:contains(px, py)
@@ -280,13 +286,39 @@ local function makeFrameButton(options)
 		-- UINavigation.rows sets selected/focused before calling update.
 		-- Two states: selected -> wobble animation on, not selected -> wobble off.
 		-- Distortion is always on (see distortion field).
-		if isSelected(self) then
-			self.wobrate = self.activeWobrate
-			self.wobphase = self.wobphase + dt * self.wobspeed
-		else
+		-- Smooth blend so wobble starts from the current distorted position (no jump).
+		local targetBlend = isSelected(self) and 1 or 0
+		local blendSpeed = 6 -- higher = faster wobble fade-in/out
+		self.wobBlend = (self.wobBlend or 0)
+			+ (targetBlend - (self.wobBlend or 0)) * math.min((dt or 0) * blendSpeed, 1)
+		if self.wobBlend < 0.001 and targetBlend == 0 then
+			self.wobBlend = 0
 			self.wobrate = 0
-			-- wobphase stays as-is (no animation when not selected)
+		else
+			self.wobrate = (self.activeWobrate or 0) * self.wobBlend
+			self.wobphase = (self.wobphase or 0) + (dt or 0) * (self.wobspeed or 0)
 		end
+
+		-- Icon spin: smooth accel when focused, smooth decel when unfocused.
+		-- Progress p (0..1) follows stepped curve: 0-1-2-4-8-12-16-20 (max).
+		-- Same curve is used both ways so it ramps up/down smoothly (no jump, no spin at rest).
+		local spinTarget = isSelected(self) and 1 or 0
+		local upSpeed = 0.09
+		local downSpeed = 0.1
+		local p = self.iconSpinP or 0
+		if spinTarget == 1 then
+			p = math.min(1, p + (dt or 0) * upSpeed)
+		else
+			p = math.max(0, p - (dt or 0) * downSpeed)
+		end
+		self.iconSpinP = p
+		local steps = { 0, 1, 2, 4, 8, 12, 16, 20 }
+		local pos = p * (#steps - 1)
+		local i0 = math.floor(pos) + 1
+		local i1 = math.min(#steps, i0 + 1)
+		local frac = pos - math.floor(pos)
+		local eased = (steps[i0] + (steps[i1] - steps[i0]) * frac) / 20
+		self.iconRotation = (self.iconRotation or 0) + (self.rotationmaxspeed or 0) * eased * (dt or 0)
 
 		local target = 0
 		local mouseHover = mouseActive ~= false and self:contains(mouseX, mouseY)
@@ -332,11 +364,12 @@ local function makeTextButton(options)
 		rotate = options.rotate or 0, -- radians
 
 		-- Explicit regulation variables for each (wobble.lua module).
-		-- When selected: wobble animation is on. When not selected: wobrate = 0.
-		wobrate = 1.2,
+		-- When selected: wobble animation on (smooth blend). Not selected: off.
+		wobrate = 0,
 		wobspeed = 2.0,
 		wobseed = options.wobseed or 1.0,
 		wobphase = 0,
+		wobBlend = 0,
 		activeWobrate = options.wobrate or 1.2,
 	}
 
@@ -345,11 +378,17 @@ local function makeTextButton(options)
 	end
 
 	function item:update(dt, mouseX, mouseY, mouseActive)
-		if isSelected(self) then
-			self.wobrate = self.activeWobrate
-			self.wobphase = self.wobphase + dt * self.wobspeed
-		else
+		-- Smooth blend so wobble starts from current position (no jump).
+		local targetBlend = isSelected(self) and 1 or 0
+		local blendSpeed = 6
+		self.wobBlend = (self.wobBlend or 0)
+			+ (targetBlend - (self.wobBlend or 0)) * math.min((dt or 0) * blendSpeed, 1)
+		if self.wobBlend < 0.001 and targetBlend == 0 then
+			self.wobBlend = 0
 			self.wobrate = 0
+		else
+			self.wobrate = (self.activeWobrate or 0) * self.wobBlend
+			self.wobphase = (self.wobphase or 0) + (dt or 0) * (self.wobspeed or 0)
 		end
 
 		local target = 0
@@ -382,7 +421,7 @@ local function layoutFramesAlongLine(frames, x1, y1, x2, y2, offsetX, offsetY)
 	-- More spacing: spread frames across a wider portion of the carcass line.
 	-- offsetX/offsetY default to 0 so frames sit directly on the carcass.
 	for i, frame in ipairs(frames) do
-		local t = 0.16 + (i - 1) * (0.68 / math.max(1, count - 1))
+		local t = 0.21 + (i - 1) * (0.58 / math.max(1, count - 1))
 		local cx = x1 + (x2 - x1) * t + (offsetX or 0)
 		local cy = y1 + (y2 - y1) * t + (offsetY or 0)
 
@@ -406,18 +445,20 @@ end
 
 -- Simple distorted frame: normal outer rectangle, inner wall randomly pushed
 -- in/out (keeps corners stable). Distortion is always on; wobble adds when selected.
-local function frameLoop(x, y, size, inset, item)
+local function frameLoop(x, y, w, h, inset, item)
 	local points = {}
 	local segments = 10
-	local ix, iy, iw = x + inset, y + inset, size - inset * 2
+	local ix, iy = x + inset, y + inset
+	local iw, ih = w - inset * 2, h - inset * 2
 
 	local corners = {
 		{ ix, iy },
 		{ ix + iw, iy },
-		{ ix + iw, iy + iw },
-		{ ix, iy + iw },
+		{ ix + iw, iy + ih },
+		{ ix, iy + ih },
 	}
 
+	local cx, cy = x + w / 2, y + h / 2
 	for i = 1, 4 do
 		local a = corners[i]
 		local b = corners[(i % 4) + 1]
@@ -429,7 +470,6 @@ local function frameLoop(x, y, size, inset, item)
 
 		-- inward normal
 		local nx, ny = -dy / len, dx / len
-		local cx, cy = x + size / 2, y + size / 2
 		local mx, my = (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
 		if (cx - mx) * nx + (cy - my) * ny < 0 then
 			nx, ny = -nx, -ny
@@ -510,19 +550,20 @@ end
 local function drawFrameButton(frame)
 	local x = frame.x
 	local y = frame.y
-	local size = frame.width
-	local thickness = 18
+	local w = frame.width
+	local h = frame.height
+	local thickness = 30
 
 	local selected = isSelected(frame)
 	local cr, cg, cb = normalizeColour(frame.colour)
 	local alpha = (frame.colouralpha or 1) * (selected and 1 or 0.55)
 
 	-- Distorted frame ring: both edges follow the same wave => shaped frame.
-	local outer = frameLoop(x, y, size, 0, frame)
-	local inner = frameLoop(x, y, size, thickness, frame)
+	local outer = frameLoop(x, y, w, h, 0, frame)
+	local inner = frameLoop(x, y, w, h, thickness, frame)
 
 	-- Rotation (per-button)
-	local cx, cy = x + size / 2, y + size / 2
+	local cx, cy = x + w / 2, y + h / 2
 	local rot = frame.rotate or 0
 	outer = rotateLoop(outer, cx, cy, rot)
 	inner = rotateLoop(inner, cx, cy, rot)
@@ -540,15 +581,22 @@ local function drawFrameButton(frame)
 
 	drawBand(outer, inner, cr, cg, cb, alpha)
 
-	-- extra sprite in center (add when ready):
-	-- local sprite = frame.sprite
-	-- if sprite then
-	-- 	local innerSize = size - 44
-	-- 	local s = math.min(innerSize / sprite:getWidth(), innerSize / sprite:getHeight())
-	-- 	local sw, sh = sprite:getWidth() * s, sprite:getHeight() * s
-	-- 	love.graphics.setColor(cr, cg, cb, alpha)
-	-- 	love.graphics.draw(sprite, cx - sw / 2, cy - sh / 2, rot, s, s)
-	-- end
+	-- Center icon sprite (optional per-button). Spins when focused.
+	if frame.iconPath then
+		local sprite = Resources.image(frame.iconPath)
+		local iconScale = frame.icon_size or 2.0 -- per-button icon size multiplier
+		local innerSize = (math.min(w, h) - 56) * iconScale
+		local s = math.min(innerSize / sprite:getWidth(), innerSize / sprite:getHeight())
+		local sw, sh = sprite:getWidth() * s, sprite:getHeight() * s
+		love.graphics.setColor(cr, cg, cb, 0.99) -- icon opacity 99%
+		love.graphics.draw(sprite, cx, cy, frame.iconRotation or 0, s, s, sprite:getWidth() / 2, sprite:getHeight() / 2)
+	end
+	-- Other frame icon examples:
+	-- iconPath = "assets/textures/ui/profile.png",
+	-- iconPath = "assets/textures/ui/shop.png",
+	-- iconPath = "assets/textures/ui/options.png",
+	-- iconPath = "assets/textures/ui/credits.png",
+	-- iconPath = "assets/textures/ui/exit.png",
 end
 
 local function drawFrameLabel(frame, labelFont)
@@ -593,73 +641,96 @@ function NavigationBar.new(settings, callbacks)
 	self.left = {
 		makeFrameButton({
 			iconKey = "profile",
+			iconPath = "assets/textures/ui/profile.png", -- center icon sprite
+			icon_size = 1.5,
 			labelSection = "lobby",
 			labelKey = "profile",
 			action = self.callbacks.profile,
-			colour = { 190, 190, 220 }, -- CHANGE COLOUR HERE (r,g,b or 0..255)
-			colouralpha = 0.8, -- CHANGE ALPHA HERE
+			colour = { 170, 170, 240 }, -- CHANGE COLOUR HERE (r,g,b or 0..255)
+			colouralpha = 0.9, -- CHANGE ALPHA HERE
 			wobseed = 3.1,
 			wobrate = 8.8,
 			distortion = 4, -- CHANGE DISTORTION RATE HERE
-			rotate = 20,
+			rotate = -0.2,
+			width = 170,
+			height = 150,
 		}),
 		makeFrameButton({
 			iconKey = "equipment",
 			labelSection = "lobby",
 			labelKey = "equipment",
+			iconPath = "assets/textures/ui/equipment.png", -- center icon sprite
 			action = self.callbacks.equipment,
-			colour = { 210, 210, 210 },
+			colour = { 35, 255, 247 },
 			colouralpha = 1,
-			wobseed = 2.2,
-			wobrate = 1.8,
+			wobseed = 12.2,
+			wobrate = 9.8,
 			distortion = 7,
+			rotate = -0.234,
+			rotationmaxspeed = 10, -- icon spin max speed (rad/sec)
 		}),
 		makeFrameButton({
 			iconKey = "shop",
+			iconPath = "assets/textures/ui/shop.png", -- center icon sprite
+			icon_size = 2.5,
 			labelSection = "lobby",
 			labelKey = "shop",
 			action = self.callbacks.shop,
-			colour = { 200, 200, 200 },
+			colour = { 170, 47, 20 },
 			colouralpha = 1,
 			wobseed = 3.3,
-			wobrate = 1.8,
+			wobrate = 7.8,
 			distortion = 9,
+			rotate = -0.3,
+			width = 120,
 		}),
 	}
 
 	self.right = {
 		makeFrameButton({
 			iconKey = "options",
+			iconPath = "assets/textures/ui/options.png", -- center icon sprite
 			labelSection = "lobby",
 			labelKey = "options",
 			action = self.callbacks.options,
-			colour = { 210, 210, 210 },
+			colour = { 210, 110, 0 },
 			colouralpha = 1,
 			wobseed = 4.4,
-			wobrate = 1.8,
+			wobrate = 31.8,
 			distortion = 8,
+			rotate = 0.35,
+			width = 140,
+			height = 135,
 		}),
 		makeFrameButton({
 			iconKey = "credits",
+			iconPath = "assets/textures/ui/credits.png", -- center icon sprite
+			icon_size = 1,
 			labelSection = "lobby",
 			labelKey = "credits",
 			action = self.callbacks.credits,
-			colour = { 200, 200, 200 },
+			colour = { 140, 90, 160 },
 			colouralpha = 1,
 			wobseed = 5.5,
-			wobrate = 1.8,
+			wobrate = 11.8,
 			distortion = 10,
+			rotate = 0.25,
+			height = 166,
 		}),
 		makeFrameButton({
 			iconKey = "exit",
+			iconPath = "assets/textures/ui/exit.png", -- center icon sprite
+			icon_size = 1,
 			labelSection = "lobby",
 			labelKey = "exit",
 			action = self.callbacks.exit,
-			colour = { 0, 100, 0 }, -- example: green frame, stroke becomes *1.5
+			colour = { 81, 61, 56 }, -- example: green frame, stroke becomes *1.5
 			colouralpha = 1,
 			wobseed = 6.6,
-			wobrate = 1.8,
+			wobrate = 54.8,
 			distortion = 8,
+			rotate = 0.15,
+			width = 144,
 		}),
 	}
 
@@ -671,34 +742,37 @@ function NavigationBar.new(settings, callbacks)
 			labelSection = "lobby",
 			labelKey = "playSetup",
 			action = self.callbacks.playSetup,
-			colour = { 1, 1, 1 },
+			colour = { 90, 195, 255 },
 			colouralpha = 1,
-			wobseed = 7.1,
-			wobrate = 1.0,
-			width = 325,
-			height = 56,
+			wobseed = 44.6,
+			wobrate = 5.0,
+			width = 520,
+			height = 50,
 		}),
 		makeTextButton({
 			label = "GO",
+			labelSection = "lobby",
+			labelKey = "play",
 			action = self.callbacks.play,
-			colour = { 1, 1, 1 },
+			colour = { 75, 255, 85 },
 			colouralpha = 1,
 			wobseed = 8.2,
-			wobrate = 1.4,
-			width = 275,
-			height = 90,
+			wobrate = 2.4,
+			width = 500,
+			height = 80,
+			arcStyle = true,
 		}),
 		makeTextButton({
 			label = "MULTIPLAY",
 			labelSection = "lobby",
 			labelKey = "multiplayer",
 			action = self.callbacks.multiplayer,
-			colour = { 1, 1, 1 },
+			colour = { 245, 85, 40 },
 			colouralpha = 1,
 			wobseed = 9.3,
-			wobrate = 1.0,
-			width = 325,
-			height = 56,
+			wobrate = 4.0,
+			width = 430,
+			height = 50,
 		}),
 	}
 
@@ -765,9 +839,9 @@ function NavigationBar:layout(width, height)
 	self.width = width
 	self.height = height
 	local scale = math.min(width / 1920, height / 1080)
-	-- PLAY section (1.6x smaller than previous). Use DejaVuSans so UA/PL glyphs render.
-	self.fontBig = Resources.font(math.max(24, math.floor(70 * scale)))
-	self.fontSmall = Resources.font(math.max(14, math.floor(35 * scale)))
+	-- PLAY section: GO, MAP / MODE, MULTIPLAY use DaxlinePro-ExtraBold.ttf
+	self.fontBig = Resources.font("DaxlinePro-ExtraBold", 100) -- GO
+	self.fontSmall = Resources.font("DaxlinePro-ExtraBold", 50) -- MAP/MODE + MULTIPLAY
 	self.fontLabel = Resources.font(math.max(12, math.floor(18 * scale)))
 
 	self.texture = Resources.image(TEXTURE_PATH)
@@ -812,16 +886,16 @@ function NavigationBar:layout(width, height)
 	local mapMode = self.playSection[1]
 	local multiplayer = self.playSection[3]
 	local playX = width / 2
-	local bottomMargin = 8
+	local bottomMargin = 10
 
 	multiplayer.x = playX - multiplayer.width / 2
 	multiplayer.y = height - multiplayer.height - bottomMargin
 
 	go.x = playX - go.width / 2
-	go.y = multiplayer.y - go.height - 2
+	go.y = multiplayer.y - go.height - 5
 
 	mapMode.x = playX - mapMode.width / 2
-	mapMode.y = go.y - mapMode.height - 2
+	mapMode.y = go.y - mapMode.height - 10
 
 	self.playTop = mapMode.y
 end
@@ -839,9 +913,12 @@ function NavigationBar:draw()
 
 	-- Animate texture offset ("flow"/fake movement) and refresh the smooth canvas.
 	-- Frames are drawn into the same MSAA canvas for smooth edges (like the bar).
+	-- IMPORTANT: reset transform so virtual coords draw 1:1 into the virtual-sized canvas
+	-- (UIScale transform is active on screen draw, but must not be applied into canvas).
 	if self.carcassCanvas and self.mesh then
 		love.graphics.push("all")
 		love.graphics.setCanvas(self.carcassCanvas)
+		love.graphics.origin()
 		love.graphics.clear(0, 0, 0, 0)
 		love.graphics.setBlendMode("alpha")
 		love.graphics.setColor(1, 1, 1, 1)
@@ -892,7 +969,7 @@ function NavigationBar:draw()
 		drawFrameLabel(frame, labelFont)
 	end
 
-	local fontBig = self.fontBig or Resources.font(70)
+	local fontBig = self.fontBig or Resources.font(80)
 	local fontSmall = self.fontSmall or Resources.font(35)
 	drawTextButton(self.playSection[1], fontSmall) -- MAP / MODE
 	drawTextButton(self.playSection[2], fontBig) -- GO
