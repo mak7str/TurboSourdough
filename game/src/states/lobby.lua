@@ -31,7 +31,7 @@ function Lobby.new(settings)
 	self.exitDialog = nil
 	self.optionsMenu = nil
 
-	self.background = Resources.image(config.lobby.backgroundImage)
+	self.background = { 0, 0, 0 } --Resources.image(config.lobby.backgroundImage)
 
 	local callbacks = {
 		profile = function()
@@ -175,6 +175,7 @@ function Lobby:frameUpdate(frameDt)
 	end
 
 	self.navigationBar:updateLabels()
+	self.navigationBar:update(frameDt)
 
 	UINavigation.rows.updateHover(self, frameDt, mouseX, mouseY, {
 		rows = self.navigationBar.focusRows,
@@ -184,19 +185,9 @@ end
 function Lobby:draw()
 	local width = self.width
 	local height = self.height
-	local image = self.background
 
-	-- Available background texture, tinted down so the interface stays the
-	-- focus. A future walkable lobby can replace this draw call without
-	-- touching the navigation bar.
-	local scale = math.max(width / image:getWidth(), height / image:getHeight())
-	local drawWidth = image:getWidth() * scale
-	local drawHeight = image:getHeight() * scale
-
-	love.graphics.setColor(config.lobby.backgroundTint)
-	love.graphics.draw(image, (width - drawWidth) / 2, (height - drawHeight) / 2, 0, scale, scale)
-
-	love.graphics.setColor(0, 0, 0, config.lobby.backgroundShade)
+	-- Background should be set just black colour.
+	love.graphics.setColor(0, 0, 0, 1)
 	love.graphics.rectangle("fill", 0, 0, width, height)
 
 	self.navigationBar:draw()
@@ -302,6 +293,20 @@ function Lobby:keypressed(key)
 		rememberColumns = true,
 		fixedEntry = {
 			[1] = 2, -- Entering PLAY section always focuses the primary PLAY button.
+		},
+		-- PLAY section (row 1): swap axes.
+		-- Up/Down move inside PLAY (MAP/MODE <-> GO <-> MULTIPLAY).
+		-- Left/Right escape PLAY section to the bottom bar.
+		rowCrossRows = {
+			[1] = "horizontal",
+		},
+		-- When escaping PLAY with Left/Right, land on the previously selected
+		-- button in the matching bottom-bar side (left or right section).
+		rowSideEntry = {
+			[2] = {
+				left = { min = 1, max = 3, default = 1 },
+				right = { min = 4, max = 6, default = 4 },
+			},
 		},
 		onEscape = function(state)
 			state:openExitConfirmation()

@@ -349,11 +349,26 @@ function UINavigation.rows.keypressed(state, key, cfg)
 		state[memoryField][index] = column
 	end
 
-	local function resolveColumn(index, fallback)
+	local function resolveColumn(index, fallback, side)
 		local target = rows[index]
 
 		if not target or #target == 0 then
 			return 1
+		end
+
+		local sideEntry = cfg.rowSideEntry and cfg.rowSideEntry[index]
+
+		-- When entering a row from the side (horizontal cross), prefer the
+		-- remembered column for that side (e.g. left/right section of a bar).
+		if side and sideEntry and sideEntry[side] then
+			local sideMemoryField = memoryField .. "Side"
+			local sideMemory = state[sideMemoryField]
+			local remembered = sideMemory and sideMemory[index] and sideMemory[index][side]
+			local chosen = remembered or sideEntry[side].default
+
+			if chosen ~= nil then
+				return math.max(1, math.min(chosen, #target))
+			end
 		end
 
 		local fixed = cfg.fixedEntry and cfg.fixedEntry[index]
@@ -373,6 +388,25 @@ function UINavigation.rows.keypressed(state, key, cfg)
 		return math.max(1, math.min(fallback or 1, #target))
 	end
 
+	local function rememberSideColumn(index, column)
+		local sideEntry = cfg.rowSideEntry and cfg.rowSideEntry[index]
+		if not sideEntry then
+			return
+		end
+
+		local sideMemoryField = memoryField .. "Side"
+		state[sideMemoryField] = state[sideMemoryField] or {}
+		state[sideMemoryField][index] = state[sideMemoryField][index] or {}
+
+		for sideName, sideDef in pairs(sideEntry) do
+			local minCol = sideDef.min or 1
+			local maxCol = sideDef.max or #((rows[index]) or {})
+			if column >= minCol and column <= maxCol then
+				state[sideMemoryField][index][sideName] = column
+			end
+		end
+	end
+
 	if not valid then
 		rowIndex = firstNonEmptyRow(rows, cfg.initialRow or 1)
 
@@ -386,6 +420,7 @@ function UINavigation.rows.keypressed(state, key, cfg)
 		state[rowField] = rowIndex
 		state[colField] = colIndex
 		rememberColumn(rowIndex, colIndex)
+		rememberSideColumn(rowIndex, colIndex)
 
 		if cfg.onMove then
 			cfg.onMove(state, rowIndex, colIndex, row[colIndex])
@@ -419,12 +454,16 @@ function UINavigation.rows.keypressed(state, key, cfg)
 	end
 
 	local crossRows = cfg.crossRows or "vertical"
+	if type(cfg.rowCrossRows) == "table" and cfg.rowCrossRows[rowIndex] then
+		crossRows = cfg.rowCrossRows[rowIndex]
+	end
 
 	if crossRows == "horizontal" then
 		if isUp(key) or isDown(key) then
 			colIndex = isUp(key) and (colIndex - 2) % #row + 1 or colIndex % #row + 1
 		elseif isLeft(key) or isRight(key) then
 			local direction = isLeft(key) and -1 or 1
+			local side = isLeft(key) and "left" or "right"
 
 			rowIndex = nextNonEmptyRow(rows, rowIndex, direction)
 
@@ -433,7 +472,7 @@ function UINavigation.rows.keypressed(state, key, cfg)
 			end
 
 			row = rows[rowIndex]
-			colIndex = resolveColumn(rowIndex, colIndex)
+			colIndex = resolveColumn(rowIndex, colIndex, side)
 		else
 			return false
 		end
@@ -459,6 +498,7 @@ function UINavigation.rows.keypressed(state, key, cfg)
 	state[rowField] = rowIndex
 	state[colField] = colIndex
 	rememberColumn(rowIndex, colIndex)
+	rememberSideColumn(rowIndex, colIndex)
 
 	if cfg.onMove then
 		cfg.onMove(state, rowIndex, colIndex, row[colIndex])
@@ -473,7 +513,52 @@ function UINavigation.rows.updateHover(state, frameDt, mouseX, mouseY, cfg)
 	local rows = cfg.rows or {}
 	local rowField = cfg.rowField or "selectedRow"
 	local colField = cfg.colField or "selectedCol"
+	local memoryField = cfg.columnMemoryField or (rowField .. "ColumnMemory")
 	local mouseActive = state.keyboardNav ~= true
+
+	-- Mouse-active mode: hovered button is selected; leaving all buttons clears selection.
+	if mouseActive and cfg.hoverSelect ~= false then
+		local hoveredRow = 0
+		local hoveredCol = 0
+
+		for rowIndex, row in ipairs(rows) do
+			for columnIndex, item in ipairs(row) do
+				if item and item.contains and item:contains(mouseX, mouseY) then
+					hoveredRow = rowIndex
+					hoveredCol = columnIndex
+					break
+				end
+			end
+
+			if hoveredRow ~= 0 then
+				break
+			end
+		end
+
+		state[rowField] = hoveredRow
+		state[colField] = hoveredCol
+
+		if hoveredRow ~= 0 and cfg.rememberColumns then
+			state[memoryField] = state[memoryField] or {}
+			state[memoryField][hoveredRow] = hoveredCol
+		end
+
+		-- Keep side-entry memory in sync (e.g. left/right bottom bar sections).
+		local sideEntry = cfg.rowSideEntry and cfg.rowSideEntry[hoveredRow]
+		if hoveredRow ~= 0 and sideEntry then
+			local sideMemoryField = memoryField .. "Side"
+			state[sideMemoryField] = state[sideMemoryField] or {}
+			state[sideMemoryField][hoveredRow] = state[sideMemoryField][hoveredRow] or {}
+
+			for sideName, sideDef in pairs(sideEntry) do
+				local minCol = sideDef.min or 1
+				local maxCol = sideDef.max or #((rows[hoveredRow]) or {})
+				if hoveredCol >= minCol and hoveredCol <= maxCol then
+					state[sideMemoryField][hoveredRow][sideName] = hoveredCol
+				end
+			end
+		end
+	end
 
 	for rowIndex, row in ipairs(rows) do
 		for columnIndex, item in ipairs(row) do
