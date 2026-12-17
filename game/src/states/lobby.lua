@@ -12,6 +12,32 @@ local Resources = require("src.core.resources")
 local UIScale = require("src.core.ui_scale")
 local UINavigation = require("src.core.ui_navigation")
 
+local World = require("src.ecs.world")
+local Components = require("src.gameplay.components")
+local Spawn = require("src.gameplay.spawn")
+local Level = require("data.levels.home")
+
+local Input = require("src.gameplay.systems.input")
+local Movement = require("src.gameplay.systems.movement")
+local Jump = require("src.gameplay.systems.jump")
+local Gravity = require("src.gameplay.systems.gravity")
+local Collider = require("src.gameplay.systems.collider")
+
+local FOCUS_GAMEPLAY = 1
+local FOCUS_MENU = 2
+
+local function navigationHovered(navigationBar, x, y)
+	for _, row in ipairs(navigationBar.focusRows) do
+		for _, item in ipairs(row) do
+			if item and item.contains and item:contains(x, y) then
+				return true
+			end
+		end
+	end
+
+	return false
+end
+
 local Lobby = {}
 Lobby.__index = Lobby
 
@@ -20,9 +46,22 @@ function Lobby.new(settings)
 
 	self.settings = settings
 
+	self.world = World.new()
+	Components.register(self.world)
+
+	self.playerId = Spawn.player(self.world, Level.player)
+	self.platformIds = {}
+
+	for _, placement in ipairs(Level.platforms) do
+		self.platformIds[#self.platformIds + 1] = Spawn.platform(self.world, placement)
+	end
+
 	self.selectedRow = 0
 	self.selectedCol = 0
 	self.keyboardNav = false
+	self.focusIndex = FOCUS_GAMEPLAY
+	self.navHover = false
+	self.jumpQueued = false
 
 	self.status = ""
 	self.fadeTimer = 0
@@ -76,6 +115,56 @@ function Lobby:enter()
 	self.navigationBar:updateLabels()
 end
 
+function Lobby:hasOverlay()
+	return self.exitDialog ~= nil or self.optionsMenu ~= nil or self.playoption ~= nil
+end
+
+function Lobby:setFocus(index)
+	if self.focusIndex == index then
+		return
+	end
+
+	self.focusIndex = index
+
+	if index == FOCUS_GAMEPLAY then
+		UINavigation.rows.clearFocus(self, {
+			rows = self.navigationBar.focusRows,
+		})
+	end
+end
+
+function Lobby:updateMouseFocus(x, y)
+	local hovered = navigationHovered(self.navigationBar, x, y)
+
+	if hovered == self.navHover then
+		return
+	end
+
+	self.navHover = hovered
+	self:setFocus(hovered and FOCUS_MENU or FOCUS_GAMEPLAY)
+	self.keyboardNav = false
+end
+
+function Lobby:fixedUpdate(step)
+	local gameplayActive = self.focusIndex == FOCUS_GAMEPLAY and not self:hasOverlay()
+
+	local input = {
+		left = gameplayActive and love.keyboard.isDown("a", "left") or false,
+		right = gameplayActive and love.keyboard.isDown("d", "right") or false,
+		jump = gameplayActive and self.jumpQueued or false,
+	}
+
+	self.jumpQueued = false
+
+	local ctx = { gravity = Level.gravity }
+
+	Input.update(self.world, step, input)
+	Jump.update(self.world, step, input)
+	Gravity.update(self.world, step, ctx)
+	Movement.update(self.world, step)
+	Collider.update(self.world, step)
+end
+
 function Lobby:layout()
 	local width, height = UIScale.size(self.settings)
 	local scale = math.min(width / config.menu.designWidth, height / config.menu.designHeight)
@@ -84,6 +173,7 @@ function Lobby:layout()
 	self.height = height
 	self.scale = scale
 	self.statusFont = Resources.font(math.max(16, math.floor(24 * scale)))
+	self.focusFont = Resources.font(math.max(12, math.floor(16 * scale)))
 
 	self.navigationBar:layout(width, height)
 
@@ -187,10 +277,35 @@ function Lobby:draw()
 	local height = self.height
 
 	-- Background should be set just black colour.
-	love.graphics.setColor(0, 0, 0, 1)
+	love.graphics.setColor(0.4, 0.3, 0.6, 0.6)
 	love.graphics.rectangle("fill", 0, 0, width, height)
 
+	for id in self.world:query({ "position", "size" }) do
+		local pos = self.world:get(id, "position")
+		local size = self.world:get(id, "size")
+
+		if self.world:has(id, "static") then
+			love.graphics.setColor(0.35, 0.78, 0.42, 1)
+		else
+			love.graphics.setColor(0.95, 0.52, 0.14, 1)
+		end
+
+		love.graphics.rectangle("fill", pos.x, pos.y, size.width, size.height)
+	end
+
+	love.graphics.setColor(1, 1, 1, 1)
+
 	self.navigationBar:draw()
+
+	local focusLabel = self.focusIndex == FOCUS_GAMEPLAY and "GAMEPLAY" or "MENU"
+	if self.focusIndex == FOCUS_GAMEPLAY then
+		love.graphics.setColor(0.95, 0.52, 0.14, 1)
+	else
+		love.graphics.setColor(0.35, 0.78, 0.42, 1)
+	end
+	love.graphics.setFont(self.focusFont)
+	love.graphics.print("FOCUS: " .. focusLabel, 22 * self.scale, 22 * self.scale)
+	love.graphics.setColor(1, 1, 1, 1)
 
 	if self.status ~= "" and self.fadeTimer > 0 then
 		local alpha = math.min(1, self.fadeTimer)
@@ -244,6 +359,11 @@ function Lobby:mousepressed(x, y, button)
 		return
 	end
 
+	local navHit = navigationHovered(self.navigationBar, x, y)
+	self.navHover = navHit
+	self:setFocus(navHit and FOCUS_MENU or FOCUS_GAMEPLAY)
+	self.keyboardNav = false
+
 	UINavigation.rows.mousepressed(self, x, y, {
 		rows = self.navigationBar.focusRows,
 		rememberColumns = true,
@@ -253,10 +373,15 @@ end
 function Lobby:mousemoved(x, y, dx, dy)
 	self.keyboardNav = false
 
-	if self.optionsMenu then
-		self.optionsMenu.keyboardNav = false
-		self.optionsMenu:mousemoved(x, y, dx, dy)
+	if self:hasOverlay() then
+		if self.optionsMenu then
+			self.optionsMenu.keyboardNav = false
+			self.optionsMenu:mousemoved(x, y, dx, dy)
+		end
+		return
 	end
+
+	self:updateMouseFocus(x, y)
 end
 
 function Lobby:mousereleased(x, y, button)
@@ -286,32 +411,51 @@ function Lobby:keypressed(key)
 		return
 	end
 
-	UINavigation.rows.keypressed(self, key, {
-		rows = self.navigationBar.focusRows,
-		initialRow = 1,
-		initialCol = 2,
-		rememberColumns = true,
-		fixedEntry = {
-			[1] = 2, -- Entering PLAY section always focuses the primary PLAY button.
-		},
-		-- PLAY section (row 1): swap axes.
-		-- Up/Down move inside PLAY (MAP/MODE <-> GO <-> MULTIPLAY).
-		-- Left/Right escape PLAY section to the bottom bar.
-		rowCrossRows = {
-			[1] = "horizontal",
-		},
-		-- When escaping PLAY with Left/Right, land on the previously selected
-		-- button in the matching bottom-bar side (left or right section).
-		rowSideEntry = {
-			[2] = {
-				left = { min = 1, max = 3, default = 1 },
-				right = { min = 4, max = 6, default = 4 },
+	if key == "tab" then
+		self:setFocus(self.focusIndex == FOCUS_MENU and FOCUS_GAMEPLAY or FOCUS_MENU)
+		self.keyboardNav = true
+		self.navHover = false
+		return
+	end
+
+	if key == "escape" then
+		self:openExitConfirmation()
+		return
+	end
+
+	if self.focusIndex == FOCUS_MENU then
+		UINavigation.rows.keypressed(self, key, {
+			rows = self.navigationBar.focusRows,
+			initialRow = 1,
+			initialCol = 2,
+			rememberColumns = true,
+			fixedEntry = {
+				[1] = 2, -- Entering PLAY section always focuses the primary PLAY button.
 			},
-		},
-		onEscape = function(state)
-			state:openExitConfirmation()
-		end,
-	})
+			-- PLAY section (row 1): swap axes.
+			-- Up/Down move inside PLAY (MAP/MODE <-> GO <-> MULTIPLAY).
+			-- Left/Right escape PLAY section to the bottom bar.
+			rowCrossRows = {
+				[1] = "horizontal",
+			},
+			-- When escaping PLAY with Left/Right, land on the previously selected
+			-- button in the matching bottom-bar side (left or right section).
+			rowSideEntry = {
+				[2] = {
+					left = { min = 1, max = 3, default = 1 },
+					right = { min = 4, max = 6, default = 4 },
+				},
+			},
+			onEscape = function(state)
+				state:openExitConfirmation()
+			end,
+		})
+		return
+	end
+
+	if key == "space" or key == "up" or key == "w" then
+		self.jumpQueued = true
+	end
 end
 
 function Lobby:resize()

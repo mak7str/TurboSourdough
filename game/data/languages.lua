@@ -1,13 +1,6 @@
--- One file, one shape for every language:
---   language -> section -> key = translated string
--- Every language MUST have the same keys, otherwise Localization.get() falls
--- back to the key name (e.g. "credits" printed on screen) instead of text.
 local ok, v = pcall(require, "version")
 local version = ok and v or "dev"
 
--- Rows are kept in local tables because table.concat needs a real table.
--- The old line `text = table.concat(CREDITS_ROWS, "\n")` used an undefined
--- variable here and crashed the whole file at load time.
 local CREDITS_EN = {
 	"Project created with OpenCode, ChatGPT, Gemini",
 	"and me, a human named Max Rietendak.",
@@ -54,6 +47,9 @@ return {
 			exit = "EXIT",
 			exitConfirmation = "EXIT TURBO SOURDOUGH?",
 			gameplayUnavailable = "GAMEPLAY IS NOT AVAILABLE YET",
+
+			on = "MODE:",
+			to = "| MAP:",
 		},
 
 		play = {
@@ -119,7 +115,6 @@ return {
 			auto = "AUTO",
 		},
 
-		-- Used by Localization.get("credits", "title" / "text").
 		credits = {
 			title = "CREDITS",
 			text = table.concat(CREDITS_EN, "\n"),
@@ -132,7 +127,7 @@ return {
 			subtitle = "Потужна натуральна закваска максимальної сили",
 
 			play = "ГРАТИ",
-			-- Your wording, kept as typed.
+
 			multiplay = "ГРАТИ З ДРУЗЯМИ",
 			options = "НАЛАШТУВАННЯ",
 			credits = "АВТОРИ",
@@ -154,6 +149,9 @@ return {
 			exit = "ВИХІД",
 			exitConfirmation = "ВИЙТИ З TURBO SOURDOUGH?",
 			gameplayUnavailable = "ГЕЙМПЛЕЙ ЩЕ НЕДОСТУПНИЙ",
+
+			on = "РЕЖИМ:",
+			to = "| КАРТА:",
 		},
 
 		play = {
@@ -169,7 +167,7 @@ return {
 		},
 
 		playsingle = {
-			-- Kept your casual Ukrainian wording on purpose.
+
 			title = "В ШО ГРАЄМО?",
 			subtitle = "Обирай режим гри",
 
@@ -226,8 +224,6 @@ return {
 		},
 	},
 
-	-- This used to be the string "spierdalaj". A string cannot be indexed with
-	-- ["menu"], so selecting Polish crashed every Localization.get() call.
 	pl = {
 		menu = {
 			title = "TURBO SOURDOUGH",
@@ -255,6 +251,9 @@ return {
 			exit = "WYJŚCIE",
 			exitConfirmation = "WYJŚĆ Z TURBO SOURDOUGH?",
 			gameplayUnavailable = "ROZGRYWKA NIE JEST JESZCZE DOSTĘPNA",
+
+			on = "TRYB:",
+			to = "| MAPA:",
 		},
 
 		play = {
@@ -326,8 +325,6 @@ return {
 		},
 	},
 
-	-- Test pseudo-language. Its flag is assets/images/flags/test-flag.png.
-	-- `lang` is the name shown in the Options selector after switching.
 	test = {
 		menu = {},
 
@@ -335,7 +332,7 @@ return {
 
 		play = {},
 
-		playsingle = {}, -- same raw-key experiment as menu/options
+		playsingle = {},
 
 		options = {},
 
@@ -343,9 +340,6 @@ return {
 
 		credits = {
 			title = "TURBO SOURDOUGH",
-			--text = table.concat(CREDITS_TEST, "\n"),
 		},
-		-- menu/options/common stay empty on purpose: new keys show as raw
-		-- names in this pseudo-language instead of falling back to English.
 	},
 }

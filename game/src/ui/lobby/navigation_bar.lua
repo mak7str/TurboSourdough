@@ -1,6 +1,6 @@
 local Resources = require("src.core.resources")
 local Localization = require("src.core.localization")
-local Wobble = require("src.effects.wobble")
+local config = require("general")
 
 local NavigationBar = {}
 NavigationBar.__index = NavigationBar
@@ -9,7 +9,15 @@ local TEXTURE_PATH = "assets/textures/background/bartex.png"
 local TEXTURE_SCALE = 0.02
 local LINE_THICKNESS = 50
 local EDGE_MSAA = 4 -- multisample anti-aliasing for smooth textured edges
-local TEXSPEED = -0.1 -- texture flow speed in UV units per second (higher = faster)
+local TEXSPEED = math.random(-10, 10) / 100 -- texture flow speed in UV units per second (higher = faster)
+
+local DESIGN_WIDTH = 1920
+local DESIGN_HEIGHT = 1080
+local CARCASS_HALF_WIDTH = 525
+local CARCASS_DEPTH = 282
+
+local SUB_LABEL_GAP = -20 -- vertical gap between a button's first and second text line
+local PLAY_STACK_GAP = 28 -- clearance between PLAY SETUP (incl. 2nd line) and GO
 
 -- Scrolls the texture along the stroke (U axis) for a fake flow effect.
 local FLOW_SHADER = [[
@@ -174,11 +182,28 @@ local function buildMesh(points, thickness, texture, s)
 	return mesh
 end
 
+-- Shared carcass anchors. buildPoints() and NavigationBar:layout() must use
+-- the same scale, otherwise the buttons drift away from the bar when the
+-- virtual canvas is not 1920x1080.
+local function carcassAnchors(w, h)
+	local scale = math.min(w / DESIGN_WIDTH, h / DESIGN_HEIGHT)
+	local cx = w / 2
+	return {
+		scale = scale,
+		ax = cx - CARCASS_HALF_WIDTH * scale,
+		ay = h,
+		bx = cx,
+		by = h - CARCASS_DEPTH * scale,
+		cx = cx + CARCASS_HALF_WIDTH * scale,
+		cy = h,
+	}
+end
+
 local function buildPoints(w, h)
-	local scale = math.min(w / 1920, h / 1080)
-	local ax, ay = (w / 2) - 555 * scale, h
-	local bx, by = (w / 2), h - 280 * scale
-	local cx, cy = (w / 2) + 555 * scale, h
+	local anchors = carcassAnchors(w, h)
+	local ax, ay = anchors.ax, anchors.ay
+	local bx, by = anchors.bx, anchors.by
+	local cx, cy = anchors.cx, anchors.cy
 
 	local function bezierSegment(x1, y1, x2, y2, cpx, cpy, steps, includeLast)
 		local out = {}
@@ -237,7 +262,6 @@ local function makeFrameButton(options)
 		label = options.label or "",
 		labelSection = options.labelSection,
 		labelKey = options.labelKey,
-		iconKey = options.iconKey,
 		iconPath = options.iconPath, -- center icon sprite path
 		action = options.action,
 
@@ -256,7 +280,7 @@ local function makeFrameButton(options)
 		colouralpha = options.colouralpha or 1, -- base alpha
 		rotate = options.rotate or 0, -- radians, rotates button/frame
 
-		-- Explicit regulation variables for each (wobble.lua module).
+		-- Explicit per-button wobble regulation variables.
 		-- wobrate is animated wobble amount (on when selected). distortion is
 		-- the permanent base distortion amount (always on, from the beginning).
 		wobrate = 0, -- current animated wobble amount (smoothed)
@@ -272,7 +296,7 @@ local function makeFrameButton(options)
 		distortion = options.distortion or 10,
 
 		-- icon spin (focused = accelerate, unfocused = decelerate)
-		iconRotation = math.rad(0), -- start position (45 degrees)
+		iconRotation = 0, -- accumulated rotation (radians)
 		iconSpinP = 0, -- 0..1 progress
 		rotationmaxspeed = options.rotationmaxspeed or 10, -- radians/sec
 		icon_size = options.icon_size or options.iconSize or 2.0, -- per-button icon size multiplier
@@ -363,7 +387,7 @@ local function makeTextButton(options)
 		colouralpha = options.colouralpha or 1,
 		rotate = options.rotate or 0, -- radians
 
-		-- Explicit regulation variables for each (wobble.lua module).
+		-- Explicit per-button wobble regulation variables.
 		-- When selected: wobble animation on (smooth blend). Not selected: off.
 		wobrate = 0,
 		wobspeed = 2.0,
@@ -431,7 +455,7 @@ local function layoutFramesAlongLine(frames, x1, y1, x2, y2, offsetX, offsetY)
 end
 
 local function wobbleOffset(item, t)
-	-- Per-button wobble (uses explicit variables from wobble.lua pattern).
+	-- Per-button wobble (uses the explicit wobble variables stored on the item).
 	-- Returns 0 when not selected because wobrate is set to 0.
 	local rate = item.wobrate or 0
 	if rate == 0 then
@@ -501,7 +525,7 @@ local function frameLoop(x, y, w, h, inset, item)
 	return points
 end
 
-local function drawBand(outer, inner, r, g, b, a)
+local function drawBand(outer, inner, r, g, b, a, mesh)
 	local count = #outer / 2
 	local verts = {}
 	for i = 1, count do
@@ -519,8 +543,16 @@ local function drawBand(outer, inner, r, g, b, a)
 		verts[#verts + 1] = { ix1, iy1, 0, 0, r, g, b, a }
 	end
 
+	-- Reuse the band mesh instead of allocating a new one every frame.
+	if not mesh or mesh:getVertexCount() ~= #verts then
+		mesh = love.graphics.newMesh(verts, "triangles", "dynamic")
+	else
+		mesh:setVertices(verts)
+	end
+
 	love.graphics.setColor(1, 1, 1, 1)
-	love.graphics.draw(love.graphics.newMesh(verts, "triangles", "static"))
+	love.graphics.draw(mesh)
+	return mesh
 end
 
 local function scaleLoop(loop, cx, cy, s)
@@ -575,11 +607,25 @@ local function drawFrameButton(frame)
 		{ scale = 1.14, a = glowAlpha * 0.28 },
 		{ scale = 1.08, a = glowAlpha * 0.40 },
 	}
-	for _, g in ipairs(glowSteps) do
-		drawBand(scaleLoop(outer, cx, cy, g.scale), scaleLoop(inner, cx, cy, g.scale), cr, cg, cb, g.a)
+	local bandMeshes = frame.bandMeshes
+	if not bandMeshes then
+		bandMeshes = {}
+		frame.bandMeshes = bandMeshes
 	end
 
-	drawBand(outer, inner, cr, cg, cb, alpha)
+	for i, g in ipairs(glowSteps) do
+		bandMeshes[i] = drawBand(
+			scaleLoop(outer, cx, cy, g.scale),
+			scaleLoop(inner, cx, cy, g.scale),
+			cr,
+			cg,
+			cb,
+			g.a,
+			bandMeshes[i]
+		)
+	end
+
+	bandMeshes[#glowSteps + 1] = drawBand(outer, inner, cr, cg, cb, alpha, bandMeshes[#glowSteps + 1])
 
 	-- Center icon sprite (optional per-button). Spins when focused.
 	if frame.iconPath then
@@ -587,7 +633,6 @@ local function drawFrameButton(frame)
 		local iconScale = frame.icon_size or 2.0 -- per-button icon size multiplier
 		local innerSize = (math.min(w, h) - 56) * iconScale
 		local s = math.min(innerSize / sprite:getWidth(), innerSize / sprite:getHeight())
-		local sw, sh = sprite:getWidth() * s, sprite:getHeight() * s
 		love.graphics.setColor(cr, cg, cb, 0.99) -- icon opacity 99%
 		love.graphics.draw(sprite, cx, cy, frame.iconRotation or 0, s, s, sprite:getWidth() / 2, sprite:getHeight() / 2)
 	end
@@ -606,7 +651,12 @@ local function drawFrameLabel(frame, labelFont)
 	local cr, cg, cb = normalizeColour(frame.colour)
 	love.graphics.setFont(labelFont)
 	love.graphics.setColor(cr, cg, cb, frame.colouralpha or 1)
-	love.graphics.printf(frame.label, frame.x - 40, frame.y - labelFont:getHeight() - 10, frame.width + 80, "center")
+
+	-- Shift the whole centered text box with the frame's rotation, so the
+	-- title leans with the frame without changing its centre alignment.
+	local rotationOffset = (frame.rotate or 0) * 60
+	local titleX = frame.x - 40 + rotationOffset
+	love.graphics.printf(frame.label, titleX, frame.y - labelFont:getHeight() - 20, frame.width + 80, "center")
 end
 
 local function drawTextButton(item, font)
@@ -623,9 +673,28 @@ local function drawTextButton(item, font)
 	love.graphics.push()
 	love.graphics.translate(cx, cy)
 	love.graphics.rotate(rot)
-	love.graphics.setFont(font)
 	love.graphics.setColor(cr, cg, cb, alpha)
-	love.graphics.printf(item.label, -item.width / 2, -font:getHeight() / 2, item.width, "center")
+
+	-- Optional smaller second line under the main label. It inherits this
+	-- button's colour, alpha and wobble/rotation because it is drawn in the
+	-- same transformed space.
+	local mainHeight = font:getHeight()
+	local subLabel = item.subLabel
+	local subFont = item.subFont
+	if subLabel and subLabel ~= "" and subFont then
+		local subHeight = subFont:getHeight()
+		local top = -(mainHeight + SUB_LABEL_GAP + subHeight) / 2
+
+		love.graphics.setFont(font)
+		love.graphics.printf(item.label, -item.width / 2, top, item.width, "center")
+
+		love.graphics.setFont(subFont)
+		love.graphics.printf(subLabel, -item.width / 2, top + mainHeight + SUB_LABEL_GAP, item.width, "center")
+	else
+		love.graphics.setFont(font)
+		love.graphics.printf(item.label, -item.width / 2, -mainHeight / 2, item.width, "center")
+	end
+
 	love.graphics.pop()
 end
 
@@ -640,7 +709,6 @@ function NavigationBar.new(settings, callbacks)
 	-- left: Profile / Equipment / Shop, right: Options / Credits / Exit
 	self.left = {
 		makeFrameButton({
-			iconKey = "profile",
 			iconPath = "assets/textures/ui/profile.png", -- center icon sprite
 			icon_size = 1.5,
 			labelSection = "lobby",
@@ -656,7 +724,6 @@ function NavigationBar.new(settings, callbacks)
 			height = 150,
 		}),
 		makeFrameButton({
-			iconKey = "equipment",
 			labelSection = "lobby",
 			labelKey = "equipment",
 			iconPath = "assets/textures/ui/equipment.png", -- center icon sprite
@@ -670,7 +737,6 @@ function NavigationBar.new(settings, callbacks)
 			rotationmaxspeed = 10, -- icon spin max speed (rad/sec)
 		}),
 		makeFrameButton({
-			iconKey = "shop",
 			iconPath = "assets/textures/ui/shop.png", -- center icon sprite
 			icon_size = 2.5,
 			labelSection = "lobby",
@@ -688,7 +754,6 @@ function NavigationBar.new(settings, callbacks)
 
 	self.right = {
 		makeFrameButton({
-			iconKey = "options",
 			iconPath = "assets/textures/ui/options.png", -- center icon sprite
 			labelSection = "lobby",
 			labelKey = "options",
@@ -703,7 +768,6 @@ function NavigationBar.new(settings, callbacks)
 			height = 135,
 		}),
 		makeFrameButton({
-			iconKey = "credits",
 			iconPath = "assets/textures/ui/credits.png", -- center icon sprite
 			icon_size = 1,
 			labelSection = "lobby",
@@ -718,13 +782,12 @@ function NavigationBar.new(settings, callbacks)
 			height = 166,
 		}),
 		makeFrameButton({
-			iconKey = "exit",
 			iconPath = "assets/textures/ui/exit.png", -- center icon sprite
 			icon_size = 1,
 			labelSection = "lobby",
 			labelKey = "exit",
 			action = self.callbacks.exit,
-			colour = { 81, 61, 56 }, -- example: green frame, stroke becomes *1.5
+			colour = { 81, 61, 56 },
 			colouralpha = 1,
 			wobseed = 6.6,
 			wobrate = 54.8,
@@ -735,7 +798,7 @@ function NavigationBar.new(settings, callbacks)
 	}
 
 	-- play buttons: MAP/MODE above, GO (PLAY) in center, MULTIPLAY below.
-	-- No frame, just big text for now. (1.6x smaller than before)
+	-- No frame, just big text for now.
 	self.playSection = {
 		makeTextButton({
 			label = "MAP / MODE",
@@ -760,7 +823,6 @@ function NavigationBar.new(settings, callbacks)
 			wobrate = 2.4,
 			width = 500,
 			height = 80,
-			arcStyle = true,
 		}),
 		makeTextButton({
 			label = "MULTIPLAY",
@@ -800,6 +862,8 @@ function NavigationBar.new(settings, callbacks)
 	self.fontBig = nil
 	self.fontSmall = nil
 	self.fontLabel = nil
+	self.fontClarification = nil
+	self.clarificationText = ""
 
 	self:updateLabels()
 
@@ -822,6 +886,24 @@ function NavigationBar:updateLabels()
 	for _, item in ipairs(self.playSection) do
 		applyLabel(item)
 	end
+
+	-- Selected PLAY setup, persisted by PlayOption in settings.play.
+	local play = (self.settings and self.settings.play) or {}
+	local modeID = play.gamemode or config.play.defaultMode or "random"
+	local mapID = play.map or config.play.defaultMap or "random"
+	local mode = Localization.get("play", modeID)
+	local map = Localization.get("play", mapID)
+
+	self.clarificationText = Localization.get("lobby", "on")
+		.. " "
+		.. mode
+		.. " "
+		.. Localization.get("lobby", "to")
+		.. " "
+		.. map
+
+	-- The PLAY SETUP button renders this as its small second line.
+	self.playSection[1].subLabel = self.clarificationText
 end
 
 function NavigationBar:update(dt)
@@ -829,20 +911,19 @@ function NavigationBar:update(dt)
 		return
 	end
 
-	-- keep global wobble module phase available (explicit module assignment)
-	Wobble.update(dt)
-
 	self.texOffset = (self.texOffset + dt * TEXSPEED) % 1
 end
 
 function NavigationBar:layout(width, height)
 	self.width = width
 	self.height = height
-	local scale = math.min(width / 1920, height / 1080)
+	local anchors = carcassAnchors(width, height)
+	local scale = anchors.scale
 	-- PLAY section: GO, MAP / MODE, MULTIPLAY use DaxlinePro-ExtraBold.ttf
 	self.fontBig = Resources.font("DaxlinePro-ExtraBold", 100) -- GO
 	self.fontSmall = Resources.font("DaxlinePro-ExtraBold", 50) -- MAP/MODE + MULTIPLAY
 	self.fontLabel = Resources.font(math.max(12, math.floor(18 * scale)))
+	self.fontClarification = Resources.font(16) -- selected mode/map line under GO
 
 	self.texture = Resources.image(TEXTURE_PATH)
 	self.texture:setWrap("repeat", "repeat")
@@ -870,15 +951,11 @@ function NavigationBar:layout(width, height)
 	end
 
 	-- section2 buttons
-	local ax, ay = (width / 2) - 555, height
-	local bx, by = (width / 2), height - 280
-	local cx, cy = (width / 2) + 555, height
+	-- Left section lays DIRECTLY on the left carcass bar (raised 15 design px).
+	layoutFramesAlongLine(self.left, anchors.ax, anchors.ay, anchors.bx, anchors.by, 0, -36 * scale)
 
-	-- Left section lays DIRECTLY on the left carcass bar (raised y-15).
-	layoutFramesAlongLine(self.left, ax, ay, bx, by, 0, -15)
-
-	-- Right section lays DIRECTLY on the right carcass bar (raised y-15).
-	layoutFramesAlongLine(self.right, bx, by, cx, cy, 0, -15)
+	-- Right section lays DIRECTLY on the right carcass bar (raised 15 design px).
+	layoutFramesAlongLine(self.right, anchors.bx, anchors.by, anchors.cx, anchors.cy, 0, -36 * scale)
 
 	-- Play buttons: GO in center (x = width/2), lowered slightly.
 	-- Decreased spacing so PLAY section is tighter; keep MAP/MODE clear of frames.
@@ -886,16 +963,18 @@ function NavigationBar:layout(width, height)
 	local mapMode = self.playSection[1]
 	local multiplayer = self.playSection[3]
 	local playX = width / 2
-	local bottomMargin = 10
+	local bottomMargin = 5
 
 	multiplayer.x = playX - multiplayer.width / 2
 	multiplayer.y = height - multiplayer.height - bottomMargin
 
+	mapMode.subFont = self.fontClarification
+
 	go.x = playX - go.width / 2
-	go.y = multiplayer.y - go.height - 5
+	go.y = multiplayer.y - go.height - 0
 
 	mapMode.x = playX - mapMode.width / 2
-	mapMode.y = go.y - mapMode.height - 10
+	mapMode.y = go.y - mapMode.height - PLAY_STACK_GAP
 
 	self.playTop = mapMode.y
 end
@@ -971,7 +1050,7 @@ function NavigationBar:draw()
 
 	local fontBig = self.fontBig or Resources.font(80)
 	local fontSmall = self.fontSmall or Resources.font(35)
-	drawTextButton(self.playSection[1], fontSmall) -- MAP / MODE
+	drawTextButton(self.playSection[1], fontSmall) -- MAP / MODE + clarification line
 	drawTextButton(self.playSection[2], fontBig) -- GO
 	drawTextButton(self.playSection[3], fontSmall) -- MULTIPLAY
 
