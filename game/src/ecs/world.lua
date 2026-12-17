@@ -4,6 +4,8 @@ World.__index = World
 function World.new()
 	local self = setmetatable({}, World)
 	self.nextID = 1
+	-- Identifies each fixed simulation step. Commands will carry this number.
+	self.tick = 0
 	self.alive = {}
 	self.stores = {}
 	return self

@@ -17,14 +17,24 @@ local Components = require("src.gameplay.components")
 local Spawn = require("src.gameplay.spawn")
 local Level = require("data.levels.home")
 
+local Physics = require("src.gameplay.physics")
 local Input = require("src.gameplay.systems.input")
 local Movement = require("src.gameplay.systems.movement")
 local Jump = require("src.gameplay.systems.jump")
-local Gravity = require("src.gameplay.systems.gravity")
-local Collider = require("src.gameplay.systems.collider")
+local Stamina = require("src.gameplay.systems.stamina")
 
 local FOCUS_GAMEPLAY = 1
 local FOCUS_MENU = 2
+
+local JUMP_KEYS = {
+	space = true,
+	up = true,
+	w = true,
+}
+
+local function isJumpKey(key)
+	return JUMP_KEYS[key] == true
+end
 
 local function navigationHovered(navigationBar, x, y)
 	for _, row in ipairs(navigationBar.focusRows) do
@@ -49,11 +59,13 @@ function Lobby.new(settings)
 	self.world = World.new()
 	Components.register(self.world)
 
-	self.playerId = Spawn.player(self.world, Level.player)
+	self.physics = Physics.new(self.world, Level)
+
+	self.playerId = Spawn.player(self.world, Level.player, self.physics)
 	self.platformIds = {}
 
 	for _, placement in ipairs(Level.platforms) do
-		self.platformIds[#self.platformIds + 1] = Spawn.platform(self.world, placement)
+		self.platformIds[#self.platformIds + 1] = Spawn.platform(self.world, placement, self.physics)
 	end
 
 	self.selectedRow = 0
@@ -61,7 +73,9 @@ function Lobby.new(settings)
 	self.keyboardNav = false
 	self.focusIndex = FOCUS_GAMEPLAY
 	self.navHover = false
-	self.jumpQueued = false
+	self.jumpDown = {}
+	self.jumpPressedQueued = false
+	self.jumpReleasedQueued = false
 
 	self.status = ""
 	self.fadeTimer = 0
@@ -119,12 +133,25 @@ function Lobby:hasOverlay()
 	return self.exitDialog ~= nil or self.optionsMenu ~= nil or self.playoption ~= nil
 end
 
+function Lobby:anyJumpKeyDown()
+	for key in pairs(JUMP_KEYS) do
+		if self.jumpDown[key] then
+			return true
+		end
+	end
+
+	return false
+end
+
 function Lobby:setFocus(index)
 	if self.focusIndex == index then
 		return
 	end
 
 	self.focusIndex = index
+	self.jumpDown = {}
+	self.jumpPressedQueued = false
+	self.jumpReleasedQueued = false
 
 	if index == FOCUS_GAMEPLAY then
 		UINavigation.rows.clearFocus(self, {
@@ -146,23 +173,34 @@ function Lobby:updateMouseFocus(x, y)
 end
 
 function Lobby:fixedUpdate(step)
+	self.world.tick = self.world.tick + 1
+
 	local gameplayActive = self.focusIndex == FOCUS_GAMEPLAY and not self:hasOverlay()
 
-	local input = {
+	-- One plain command per fixed step. Later this is what replay/net sends.
+	local command = {
+		tick = self.world.tick,
 		left = gameplayActive and love.keyboard.isDown("a", "left") or false,
 		right = gameplayActive and love.keyboard.isDown("d", "right") or false,
-		jump = gameplayActive and self.jumpQueued or false,
+		sprintHeld = gameplayActive and love.keyboard.isDown("lshift", "rshift") or false,
+		jumpPressed = gameplayActive and self.jumpPressedQueued or false,
+		jumpHeld = gameplayActive and self:anyJumpKeyDown() or false,
+		jumpReleased = gameplayActive and self.jumpReleasedQueued or false,
 	}
 
-	self.jumpQueued = false
+	self.jumpPressedQueued = false
+	self.jumpReleasedQueued = false
 
-	local ctx = { gravity = Level.gravity }
+	local ctx = {
+		physics = self.physics,
+		maxFallSpeed = Level.maxFallSpeed,
+	}
 
-	Input.update(self.world, step, input)
-	Jump.update(self.world, step, input)
-	Gravity.update(self.world, step, ctx)
-	Movement.update(self.world, step)
-	Collider.update(self.world, step)
+	Input.update(self.world, step, command)
+	Movement.update(self.world, step, ctx)
+	Stamina.update(self.world, step)
+	Jump.update(self.world, step, ctx)
+	self.physics:update(step, ctx.maxFallSpeed)
 end
 
 function Lobby:layout()
@@ -290,7 +328,26 @@ function Lobby:draw()
 			love.graphics.setColor(0.95, 0.52, 0.14, 1)
 		end
 
-		love.graphics.rectangle("fill", pos.x, pos.y, size.width, size.height)
+		if self.world:has(id, "slope") then
+			local slope = self.world:get(id, "slope")
+			local direction = slope.direction or "right"
+
+			if direction == "left" then
+				love.graphics.polygon("fill",
+					pos.x, pos.y,
+					pos.x, pos.y + size.height,
+					pos.x + size.width, pos.y + size.height
+				)
+			else
+				love.graphics.polygon("fill",
+					pos.x, pos.y + size.height,
+					pos.x + size.width, pos.y + size.height,
+					pos.x + size.width, pos.y
+				)
+			end
+		else
+			love.graphics.rectangle("fill", pos.x, pos.y, size.width, size.height)
+		end
 	end
 
 	love.graphics.setColor(1, 1, 1, 1)
@@ -306,6 +363,43 @@ function Lobby:draw()
 	love.graphics.setFont(self.focusFont)
 	love.graphics.print("FOCUS: " .. focusLabel, 22 * self.scale, 22 * self.scale)
 	love.graphics.setColor(1, 1, 1, 1)
+
+	if self.world:has(self.playerId, "stamina") then
+		local stamina = self.world:get(self.playerId, "stamina")
+		local barX = 22 * self.scale
+		local barY = 48 * self.scale
+		local barWidth = 120 * self.scale
+		local barHeight = 8 * self.scale
+		local ratio = math.max(0, math.min(1, stamina.current / stamina.max))
+
+		love.graphics.setColor(0.15, 0.15, 0.18, 0.8)
+		love.graphics.rectangle("fill", barX, barY, barWidth, barHeight)
+		love.graphics.setColor(0.95, 0.72, 0.18, 1)
+		love.graphics.rectangle("fill", barX, barY, barWidth * ratio, barHeight)
+		love.graphics.setColor(1, 1, 1, 1)
+	end
+
+	if self.world:has(self.playerId, "jumpState")
+		and self.world:has(self.playerId, "movement")
+	then
+		local state = self.world:get(self.playerId, "jumpState")
+
+		if state.charging then
+			local movement = self.world:get(self.playerId, "movement")
+			local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
+			local ratio = math.max(0, math.min(1, (state.charge or 0) / chargeTime))
+			local barX = 22 * self.scale
+			local barY = 60 * self.scale
+			local barWidth = 120 * self.scale
+			local barHeight = 8 * self.scale
+
+			love.graphics.setColor(0.15, 0.15, 0.18, 0.8)
+			love.graphics.rectangle("fill", barX, barY, barWidth, barHeight)
+			love.graphics.setColor(0.25, 0.65, 1, 1)
+			love.graphics.rectangle("fill", barX, barY, barWidth * ratio, barHeight)
+			love.graphics.setColor(1, 1, 1, 1)
+		end
+	end
 
 	if self.status ~= "" and self.fadeTimer > 0 then
 		local alpha = math.min(1, self.fadeTimer)
@@ -453,8 +547,23 @@ function Lobby:keypressed(key)
 		return
 	end
 
-	if key == "space" or key == "up" or key == "w" then
-		self.jumpQueued = true
+	if isJumpKey(key) and self.focusIndex == FOCUS_GAMEPLAY then
+		if not self.jumpDown[key] then
+			self.jumpPressedQueued = true
+		end
+		self.jumpDown[key] = true
+	end
+end
+
+function Lobby:keyreleased(key)
+	if not isJumpKey(key) or not self.jumpDown[key] then
+		return
+	end
+
+	self.jumpDown[key] = nil
+
+	if not self:anyJumpKeyDown() then
+		self.jumpReleasedQueued = true
 	end
 end
 

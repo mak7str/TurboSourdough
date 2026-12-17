@@ -1,21 +1,18 @@
+-- game/src/gameplay/systems/input.lua
+-- Copies a plain input snapshot into every player's intent component.
 local Input = {}
 
 function Input.update(world, dt, input)
-	for id in world:query({ "playerControl", "movement", "velocity" }) do
-		local movement = world:get(id, "movement")
-		local velocity = world:get(id, "velocity")
+	input = input or {}
 
-		local direction = 0
+	for id in world:query({ "playerControl", "intent" }) do
+		local intent = world:get(id, "intent")
 
-		if input.left then
-			direction = direction - 1
-		end
-
-		if input.right then
-			direction = direction + 1
-		end
-
-		velocity.x = direction * movement.speed
+		intent.moveX = (input.right and 1 or 0) - (input.left and 1 or 0)
+		intent.sprintHeld = input.sprintHeld == true
+		intent.jumpPressed = input.jumpPressed == true
+		intent.jumpHeld = input.jumpHeld == true
+		intent.jumpReleased = input.jumpReleased == true
 	end
 end
 

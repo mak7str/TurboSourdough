@@ -1,4 +1,7 @@
+-- game/src/gameplay/spawn.lua
+-- Turns DATA presets + placements into real ECS entities.
 local Entities = require("data.entities")
+
 local Spawn = {}
 
 local function copy(value)
@@ -13,9 +16,15 @@ local function copy(value)
 	return result
 end
 
-function Spawn.entity(world, preset, overrides)
+function Spawn.entity(world, preset, overrides, physics)
 	local id = world:create()
 	overrides = overrides or {}
+
+	-- Physics options describe the body, not an ECS component. Keep them out
+	-- of the component loop but pass them to the physics bridge later.
+	local physicsOptions = overrides.physics
+	overrides = copy(overrides)
+	overrides.physics = nil
 
 	for name, defaults in pairs(preset) do
 		local data = copy(defaults)
@@ -33,14 +42,19 @@ function Spawn.entity(world, preset, overrides)
 		end
 	end
 
+	if physics then
+		physics:createBody(id, physicsOptions or {})
+	end
+
 	return id
 end
 
-function Spawn.player(world, placement)
-	return Spawn.entity(world, Entities.player, placement)
+function Spawn.player(world, placement, physics)
+	return Spawn.entity(world, Entities.player, placement, physics)
 end
-function Spawn.platform(world, placement)
-	return Spawn.entity(world, Entities.platform, placement)
+
+function Spawn.platform(world, placement, physics)
+	return Spawn.entity(world, Entities.platform, placement, physics)
 end
 
 return Spawn
