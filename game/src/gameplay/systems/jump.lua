@@ -1,5 +1,6 @@
 -- game/src/gameplay/systems/jump.lua
--- Release-to-jump charge system.
+-- Hold-to-charge jump: early release launches at the chosen charge; full charge
+-- launches automatically so a held input can jump again after landing.
 -- Floors reset the jump; walls allow one jump until you leave or land again.
 local Jump = {}
 
@@ -11,6 +12,48 @@ local function clamp01(value)
 	end
 
 	return value
+end
+
+local function launch(id, state, movement, stamina, vel, ctx)
+	local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
+	local chargeRatio = clamp01((state.charge or 0) / chargeTime)
+	if (state.charge or 0) < (movement.jumpMinCharge or 0) then
+		state.charging = false
+		state.charge = 0
+		state.pressBuffer = 0
+		state.wallJump = false
+		state.wallNormalX = nil
+		return
+	end
+
+	local maxCost = math.max(0, movement.jumpMaxCost or 0)
+	local requestedCost = chargeRatio * maxCost
+	local spent = math.min(math.max(0, stamina.current), requestedCost)
+	local power = maxCost > 0 and spent / maxCost or 0
+	stamina.current = math.max(0, stamina.current - spent)
+
+	local minSpeed = movement.jumpMinSpeed or 0
+	local maxSpeed = movement.jumpMaxSpeed or minSpeed
+	local jumpSpeed = minSpeed + power * (maxSpeed - minSpeed)
+	stamina.regenTimer = stamina.delay
+	vel.y = -jumpSpeed
+
+	if state.wallJump then
+		if state.wallNormalX then
+			vel.x = state.wallNormalX * (movement.wallJumpSpeed or 460)
+		end
+		state.wallJumpUsed = true
+	end
+
+	ctx.physics:setVelocity(id, vel.x, vel.y)
+	state.jumpConsumed = true
+	state.leftGroundAfterJump = false
+	state.charging = false
+	state.charge = 0
+	state.pressBuffer = 0
+	state.coyote = 0
+	state.wallJump = false
+	state.wallNormalX = nil
 end
 
 function Jump.update(world, dt, ctx)
@@ -49,18 +92,20 @@ function Jump.update(world, dt, ctx)
 			end
 		end
 
-		-- A jump is spent until the player has actually separated from a surface
-		-- and landed again. A real landing re-arms immediately, even after a short
-		-- drop; requiring a long airborne time can leave slope-to-platform landings
-		-- grounded but unable to jump.
+		-- Re-arm after leaving a floor/slope and landing again. Track floor contact
+		-- separately from wall contact so a wall beside the player cannot keep a
+		-- landed jump consumed.
 		if state.jumpConsumed then
-			if not touching then
-				state.jumpDetachTime = (state.jumpDetachTime or 0) + dt
-			elseif surfaceGrounded and (state.jumpDetachTime or 0) > 0 then
+			if not surfaceGrounded then
+				state.leftGroundAfterJump = true
+			elseif state.leftGroundAfterJump then
 				state.jumpConsumed = false
+				state.leftGroundAfterJump = false
 				state.jumpDetachTime = 0
+				state.wallJumpUsed = false
 			end
 		else
+			state.leftGroundAfterJump = false
 			state.jumpDetachTime = 0
 		end
 
@@ -93,7 +138,8 @@ function Jump.update(world, dt, ctx)
 			and (surfaceGrounded or (state.coyote or 0) > 0)
 		local canJump = postureReady and (canGroundJump or mayWallJump)
 
-		if not state.charging and (state.pressBuffer or 0) > 0 and canJump then
+		local jumpRequested = intent.jumpHeld or (state.pressBuffer or 0) > 0
+		if not state.charging and jumpRequested and canJump then
 			state.charging = true
 			state.charge = 0
 			state.pressBuffer = 0
@@ -109,53 +155,14 @@ function Jump.update(world, dt, ctx)
 			if intent.jumpHeld and chargeHeld then
 				local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
 				state.charge = math.min(chargeTime, (state.charge or 0) + dt)
-			elseif intent.jumpReleased then
-				local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
-
-				-- Ignore accidental taps so players cannot climb walls with
-				-- repeated micro-hops.
-				if (state.charge or 0) < (movement.jumpMinCharge or 0) then
-					state.charging = false
-					state.charge = 0
-					state.pressBuffer = 0
-					state.wallJump = false
-					state.wallNormalX = nil
-				else
-					local chargeRatio = clamp01((state.charge or 0) / chargeTime)
-					local maxCost = math.max(0, movement.jumpMaxCost or 0)
-					local requestedCost = chargeRatio * maxCost
-					local spent = math.min(math.max(0, stamina.current), requestedCost)
-					local power = maxCost > 0 and spent / maxCost or 0
-					stamina.current = math.max(0, stamina.current - spent)
-
-					local minSpeed = movement.jumpMinSpeed or 0
-					local maxSpeed = movement.jumpMaxSpeed or minSpeed
-					local jumpSpeed = minSpeed + power * (maxSpeed - minSpeed)
-					stamina.regenTimer = stamina.delay
-
-					vel.y = -jumpSpeed
-
-					-- Wall jumps push away from the surface so the player leaves it.
-					if state.wallJump then
-						if state.wallNormalX then
-							vel.x = state.wallNormalX * (movement.wallJumpSpeed or 460)
-						end
-
-						state.wallJumpUsed = true
-					end
-
-					ctx.physics:setVelocity(id, vel.x, vel.y)
-					state.jumpConsumed = true
-
-					state.charging = false
-					state.charge = 0
-					state.pressBuffer = 0
-					state.coyote = 0
-					state.wallJump = false
-					state.wallNormalX = nil
+				if state.charge >= chargeTime then
+					-- Holding jump reaches full charge and launches automatically.
+					launch(id, state, movement, stamina, vel, ctx)
 				end
+			elseif intent.jumpReleased then
+				launch(id, state, movement, stamina, vel, ctx)
 			else
-				-- Lost the contact before release. No jump.
+				-- Lost ground, coyote time, and wall contact before launch.
 				state.charging = false
 				state.charge = 0
 				state.wallJump = false
