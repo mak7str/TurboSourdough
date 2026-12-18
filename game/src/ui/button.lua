@@ -22,6 +22,7 @@ function Button.new(options)
 	self.chosen = false
 	self.dimmed = options.dimmed or false
 	self.style = options.style
+	self.shape = options.shape or "rectangle"
 	-- Optional subtitle rendered right under the label inside the button.
 	self.subtitle = options.subtitle
 	self.subtitleFont = options.subtitleFont
@@ -61,6 +62,14 @@ function Button:drawStyled(font)
 	local active = self.activateTimer > 0
 	local focused = self.selected or self.focused
 
+	local function drawShape(mode)
+		if self.shape == "ellipse" then
+			love.graphics.ellipse(mode, self.x + self.width / 2, self.y + self.height / 2, self.width / 2, self.height / 2)
+		else
+			love.graphics.rectangle(mode, self.x, self.y, self.width, self.height)
+		end
+	end
+
 	local function mix(a, b, amount)
 		return a + (b - a) * amount
 	end
@@ -77,9 +86,11 @@ function Button:drawStyled(font)
 	if (focused or self.chosen) and not active then
 		local selected = style.selected
 
-		fill[1] = mix(fill[1], selected[1], 0.65)
-		fill[2] = mix(fill[2], selected[2], 0.65)
-		fill[3] = mix(fill[3], selected[3], 0.65)
+		local amount = style.selectedAmount or 0.65
+		fill[1] = mix(fill[1], selected[1], amount)
+		fill[2] = mix(fill[2], selected[2], amount)
+		fill[3] = mix(fill[3], selected[3], amount)
+		fill[4] = style.selectedAlpha or fill[4]
 	end
 
 	if active then
@@ -97,7 +108,7 @@ function Button:drawStyled(font)
 	end
 
 	love.graphics.setColor(fill[1], fill[2], fill[3], fill[4])
-	love.graphics.rectangle("fill", self.x, self.y, self.width, self.height)
+	drawShape("fill")
 
 	local border = style.border
 
@@ -119,25 +130,35 @@ function Button:drawStyled(font)
 	end
 
 	love.graphics.setColor(border[1], border[2], border[3], 1)
-	love.graphics.rectangle("line", self.x, self.y, self.width, self.height)
+	drawShape("line")
 
 	if self.chosen and not self.dimmed then
 		love.graphics.setColor(style.accent)
 		love.graphics.rectangle("fill", self.x, self.y, self.width, math.max(2, self.height * 0.035))
 	end
 
-	if focused then
+	if focused and (not style.focusOnly or self.focused) then
 		local accent = style.accent
 		local inset = math.max(2, self.height * 0.06)
 
-		love.graphics.setColor(accent[1], accent[2], accent[3], 0.55)
-		love.graphics.rectangle(
-			"line",
-			self.x + inset,
-			self.y + inset,
-			self.width - inset * 2,
-			self.height - inset * 2
-		)
+		love.graphics.setColor(accent[1], accent[2], accent[3], style.focusAlpha or 0.55)
+		if self.shape == "ellipse" then
+			love.graphics.ellipse(
+				"line",
+				self.x + self.width / 2,
+				self.y + self.height / 2,
+				math.max(1, self.width / 2 - inset),
+				math.max(1, self.height / 2 - inset)
+			)
+		else
+			love.graphics.rectangle(
+				"line",
+				self.x + inset,
+				self.y + inset,
+				self.width - inset * 2,
+				self.height - inset * 2
+			)
+		end
 	end
 
 	local textColor = self.dimmed and style.mutedText or style.text

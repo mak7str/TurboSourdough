@@ -89,6 +89,24 @@ function StateManager.keyreleased(key)
 	end
 end
 
+function StateManager.joystickpressed(joystick, button)
+	if currentState and currentState.joystickpressed then
+		currentState:joystickpressed(joystick, button)
+	end
+end
+
+function StateManager.joystickreleased(joystick, button)
+	if currentState and currentState.joystickreleased then
+		currentState:joystickreleased(joystick, button)
+	end
+end
+
+function StateManager.joystickaxis(joystick, axis, value)
+	if currentState and currentState.joystickaxis then
+		currentState:joystickaxis(joystick, axis, value)
+	end
+end
+
 function StateManager.resize(width, height)
 	if currentState and currentState.resize then
 		currentState:resize(width, height)

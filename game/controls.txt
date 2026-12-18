@@ -1,0 +1,7 @@
+# Player controls. Up to two keyboard keys and one joystick input per action.
+left=key:a|key:left
+right=key:d|key:right
+jumpUp=key:space|key:up
+jumpOff=key:down|key:s
+posture=key:lctrl|key:rctrl
+sprint=key:lshift|key:rshift

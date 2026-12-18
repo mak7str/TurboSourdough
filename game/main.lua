@@ -103,6 +103,18 @@ function love.keyreleased(key)
 	StateManager.keyreleased(key)
 end
 
+function love.joystickpressed(joystick, button)
+	StateManager.joystickpressed(joystick, button)
+end
+
+function love.joystickreleased(joystick, button)
+	StateManager.joystickreleased(joystick, button)
+end
+
+function love.joystickaxis(joystick, axis, value)
+	StateManager.joystickaxis(joystick, axis, value)
+end
+
 function love.resize(width, height)
 	StateManager.resize(width, height)
 end

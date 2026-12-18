@@ -1,5 +1,4 @@
 local config = require("general")
-local StateManager = require("src.core.state_manager")
 local Credits = require("src.states.credits")
 local Options = require("src.states.options")
 local PlayOption = require("src.states.playoption")
@@ -155,6 +154,7 @@ function Lobby.new(settings)
 	self.playoption = nil
 	self.exitDialog = nil
 	self.optionsMenu = nil
+	self.creditsMenu = nil
 
 	self.background = { 0, 0, 0 } --Resources.image(config.lobby.backgroundImage)
 
@@ -202,7 +202,7 @@ function Lobby:enter()
 end
 
 function Lobby:hasOverlay()
-	return self.exitDialog ~= nil or self.optionsMenu ~= nil or self.playoption ~= nil
+	return self.exitDialog ~= nil or self.optionsMenu ~= nil or self.playoption ~= nil or self.creditsMenu ~= nil
 end
 
 function Lobby:setFocus(index)
@@ -235,6 +235,10 @@ end
 function Lobby:fixedUpdate(step)
 	local gameplayActive = self.focusIndex == FOCUS_GAMEPLAY and not self:hasOverlay()
 	self.gameplay:fixedUpdate(step, gameplayActive)
+
+	if self.creditsMenu then
+		self.creditsMenu:fixedUpdate(step)
+	end
 end
 
 function Lobby:getCameraTarget()
@@ -278,6 +282,10 @@ function Lobby:layout()
 		self.optionsMenu:layout()
 	end
 
+	if self.creditsMenu then
+		self.creditsMenu:layout()
+	end
+
 	if self.exitDialog then
 		self.exitDialog:layout(width, height)
 	end
@@ -303,6 +311,7 @@ function Lobby:openPlaySetup()
 end
 
 function Lobby:openOptions()
+	self.gameplay:clearControls()
 	self.optionsMenu = Options.new(self.settings, {
 		asOverlay = true,
 		onClose = function()
@@ -314,19 +323,54 @@ function Lobby:openOptions()
 end
 
 function Lobby:openCredits()
-	StateManager.switch(Credits.new(self.settings, function()
-		StateManager.switch(self)
-	end))
+	self.gameplay:clearControls()
+	self.creditsMenu = Credits.new(self.settings, {
+		asOverlay = true,
+		onClose = function()
+			self.creditsMenu = nil
+			self:layout()
+		end,
+	})
 end
 
 function Lobby:openExitConfirmation()
+	if self.exitDialog then
+		return
+	end
+
+	self.gameplay:clearControls()
+	self.exitCameraScale = nil
+	if
+		self.playerId
+		and self.world:exists(self.playerId)
+		and self.world:has(self.playerId, "position")
+		and self.world:has(self.playerId, "size")
+	then
+		self.exitCameraScale = self.camera.targetScale
+		self.camera.targetScale = self.camera.maxScale
+		self.camera.zoomStrength = 0
+		self.camera.zoomDirection = 0
+	end
+
 	self.exitDialog = ConfirmDialog.new(Localization.get("lobby", "exitConfirmation"), function()
 		love.event.quit()
 	end, function()
-		self.exitDialog = nil
+		self:closeExitConfirmation()
 	end)
 
 	self.exitDialog:layout(self.width, self.height)
+end
+
+function Lobby:closeExitConfirmation()
+	self.exitDialog = nil
+
+	if self.exitCameraScale then
+		self.camera.targetScale = self.exitCameraScale
+		self.camera.zoomStrength = 0
+		self.camera.zoomDirection = 0
+	end
+
+	self.exitCameraScale = nil
 end
 
 function Lobby:frameUpdate(frameDt)
@@ -338,7 +382,7 @@ function Lobby:frameUpdate(frameDt)
 		end
 	end
 
-	self.camera:updateZoom(frameDt, heldZoomDirection())
+	self.camera:updateZoom(frameDt, self.exitDialog and 0 or heldZoomDirection())
 	self:updateCamera()
 
 	local rawX, rawY = love.mouse.getPosition()
@@ -353,6 +397,12 @@ function Lobby:frameUpdate(frameDt)
 	if self.optionsMenu then
 		self.optionsMenu.keyboardNav = self.keyboardNav
 		self.optionsMenu:frameUpdate(frameDt, mouseX, mouseY)
+		return
+	end
+
+	if self.creditsMenu then
+		self.creditsMenu.keyboardNav = self.keyboardNav
+		self.creditsMenu:frameUpdate(frameDt, mouseX, mouseY)
 		return
 	end
 
@@ -467,6 +517,8 @@ function Lobby:draw()
 		self.optionsMenu:draw()
 	elseif self.playoption then
 		self.playoption:draw()
+	elseif self.creditsMenu then
+		self.creditsMenu:draw()
 	end
 
 	love.graphics.setColor(1, 1, 1, 1)
@@ -488,6 +540,12 @@ function Lobby:mousepressed(x, y, button)
 	if self.optionsMenu then
 		self.optionsMenu.keyboardNav = false
 		self.optionsMenu:mousepressed(x, y, button)
+		return
+	end
+
+	if self.creditsMenu then
+		self.creditsMenu.keyboardNav = false
+		self.creditsMenu:mousepressed(x, y, button)
 		return
 	end
 
@@ -515,6 +573,9 @@ function Lobby:mousemoved(x, y, dx, dy)
 		if self.optionsMenu then
 			self.optionsMenu.keyboardNav = false
 			self.optionsMenu:mousemoved(x, y, dx, dy)
+		elseif self.creditsMenu then
+			self.creditsMenu.keyboardNav = false
+			self.creditsMenu:mousemoved(x, y, dx, dy)
 		end
 		return
 	end
@@ -525,6 +586,8 @@ end
 function Lobby:mousereleased(x, y, button)
 	if self.optionsMenu then
 		self.optionsMenu:mousereleased(x, y, button)
+	elseif self.creditsMenu then
+		self.creditsMenu:mousereleased(x, y, button)
 	end
 end
 
@@ -540,6 +603,12 @@ function Lobby:keypressed(key)
 	if self.optionsMenu then
 		self.optionsMenu.keyboardNav = true
 		self.optionsMenu:keypressed(key)
+		return
+	end
+
+	if self.creditsMenu then
+		self.creditsMenu.keyboardNav = true
+		self.creditsMenu:keypressed(key)
 		return
 	end
 
@@ -597,7 +666,33 @@ function Lobby:keypressed(key)
 end
 
 function Lobby:keyreleased(key)
+	if self.creditsMenu then
+		self.creditsMenu:keyreleased(key)
+		return
+	end
+
 	self.gameplay:keyreleased(key)
+end
+
+function Lobby:joystickpressed(joystick, button)
+	if self.optionsMenu then
+		self.optionsMenu:joystickpressed(joystick, button)
+	elseif not self:hasOverlay() then
+		self.gameplay:joystickpressed(joystick, button)
+	end
+end
+
+function Lobby:joystickreleased(joystick, button)
+	if self.optionsMenu then
+		return
+	end
+	self.gameplay:joystickreleased(joystick, button)
+end
+
+function Lobby:joystickaxis(joystick, axis, value)
+	if self.optionsMenu then
+		self.optionsMenu:joystickaxis(joystick, axis, value)
+	end
 end
 
 function Lobby:resize()

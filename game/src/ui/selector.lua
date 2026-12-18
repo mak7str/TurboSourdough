@@ -9,6 +9,7 @@ function Selector.new(options)
 	self.values = options.values
 	self.index = options.index or 1
 	self.onChange = options.onChange
+	self.style = options.style
 
 	self.x = 0
 	self.y = 0
@@ -48,16 +49,22 @@ function Selector:keypressed(key)
 end
 
 function Selector:draw(font)
-	local color = self.selected and { 0.18, 0.02, 0.23, 1 } or { 0.02, 0.02, 0.025, 1 }
+	local style = self.style
+	local color = style and (self.selected and style.selected or style.background)
+		or (self.selected and { 0.18, 0.02, 0.23, 1 } or { 0.02, 0.02, 0.025, 1 })
+	local border = style and (self.selected and style.accent or style.border)
+		or { 0.30, 0.30, 0.34, 1 }
+	local text = style and (self.selected and style.selectedText or style.text)
+		or { 0.92, 0.92, 0.95, 1 }
 
 	love.graphics.setColor(color)
-	love.graphics.rectangle("fill", self.x, self.y, self.width, self.height)
+	love.graphics.rectangle("fill", self.x, self.y, self.width, self.height, 8, 8)
 
-	love.graphics.setColor(0.30, 0.30, 0.34, 1)
-	love.graphics.rectangle("line", self.x, self.y, self.width, self.height)
+	love.graphics.setColor(border)
+	love.graphics.rectangle("line", self.x, self.y, self.width, self.height, 8, 8)
 
 	love.graphics.setFont(font)
-	love.graphics.setColor(0.92, 0.92, 0.95, 1)
+	love.graphics.setColor(text)
 
 	love.graphics.printf(
 		self.label .. ":  " .. tostring(self.displayValue or self:getValue()),

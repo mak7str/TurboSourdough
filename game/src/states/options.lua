@@ -8,11 +8,71 @@ local Settings = require("src.core.settings")
 local Resources = require("src.core.resources")
 local UIScale = require("src.core.ui_scale")
 local UINavigation = require("src.core.ui_navigation")
+local ControlBindings = require("src.gameplay.control_bindings")
 
 -- BUG FIX: the selector used { 0, 1, 2 } but LÖVE's adaptive VSync is -1.
 -- Value 2 printed "ADAPTIVE" in the UI while the driver got an invalid mode.
 local VSYNC_VALUES = { 0, 1, -1 }
 local VSYNC_LABEL_KEYS = { "off", "on", "adaptive" }
+local COLORS = config.ui.colors
+
+-- Footer button sizing and placement: adjust these values to reposition them.
+local FOOTER_BUTTON_WIDTH = 500
+local FOOTER_BUTTON_HEIGHT = 92
+local FOOTER_BUTTON_SIDE_MARGIN = 0.02
+local FOOTER_BUTTON_BOTTOM_MARGIN = 5
+local FOOTER_OVERLAY_BOTTOM_MARGIN = config.lobby.navBarHeight + config.lobby.overlayFooterGap - 60
+
+local TAB_STYLE = {
+	background = { 0, 0, 0, 0 },
+	hover = { 0.95, 0.52, 0.14, 0.16 },
+	selected = COLORS.orange,
+	border = COLORS.orange,
+	accent = COLORS.orange,
+	pressed = COLORS.red,
+	text = COLORS.text,
+	mutedText = COLORS.muted,
+	selectedAmount = 1,
+	selectedAlpha = 0.3,
+	focusOnly = true,
+	focusAlpha = 1,
+}
+
+local FOOTER_STYLE = {
+	background = { 0.48, 0.10, 0.09, 1 },
+	hover = { 0.72, 0.16, 0.13, 1 },
+	selected = COLORS.red,
+	border = COLORS.red,
+	accent = { 1, 0.58, 0.50, 1 },
+	pressed = { 0.55, 0.08, 0.07, 1 },
+	text = { 1, 0.94, 0.90, 1 },
+	mutedText = COLORS.muted,
+	selectedAmount = 1,
+	focusAlpha = 1,
+}
+
+local BACK_STYLE = {
+	background = { 0.07, 0.20, 0.42, 1 },
+	hover = { 0.12, 0.34, 0.68, 1 },
+	selected = { 0.12, 0.34, 0.68, 1 },
+	border = { 0.28, 0.52, 0.88, 1 },
+	accent = { 0.42, 0.66, 1, 1 },
+	pressed = { 0.05, 0.14, 0.32, 1 },
+	text = { 0.94, 0.97, 1, 1 },
+	mutedText = COLORS.muted,
+	selectedAmount = 1,
+}
+
+local CONTROL_STYLE = {
+	background = { 0, 0, 0, 0 },
+	selected = { 0, 0, 0, 0 },
+	border = { 0, 0, 0, 0 },
+	accent = { 0, 0, 0, 0 },
+	selectedText = COLORS.text,
+	text = COLORS.text,
+	track = COLORS.border,
+	fill = COLORS.orange,
+}
 
 local function vsyncIndex(value)
 	for i, candidate in ipairs(VSYNC_VALUES) do
@@ -27,6 +87,54 @@ end
 
 local Options = {}
 Options.__index = Options
+
+local ControlRow = {}
+ControlRow.__index = ControlRow
+
+function ControlRow.new(options)
+	return setmetatable(options, ControlRow)
+end
+
+function ControlRow:contains(x, y)
+	return x >= self.x and x <= self.x + self.width and y >= self.y and y <= self.y + self.height
+end
+
+function ControlRow:keypressed() end
+
+function ControlRow:mousepressed()
+	self.beginCapture(self.action)
+end
+
+function ControlRow:draw(font)
+	local rightText
+	if self.isCapturing(self.action) then
+		rightText = Localization.get("options", "pressInput")
+	else
+		local values = ControlBindings.get(self.action)
+		local formatted = {}
+		for _, binding in ipairs(values) do
+			formatted[#formatted + 1] = ControlBindings.format(binding)
+		end
+		rightText = #formatted > 0 and table.concat(formatted, "  /  ") or Localization.get("options", "noKey")
+	end
+
+	love.graphics.setFont(font)
+	love.graphics.setColor(COLORS.text)
+	love.graphics.printf(
+		Localization.get("options", self.labelKey),
+		self.x + 24,
+		self.y + (self.height - font:getHeight()) / 2,
+		self.width * 0.48,
+		"left"
+	)
+	love.graphics.printf(
+		rightText,
+		self.x + self.width * 0.52,
+		self.y + (self.height - font:getHeight()) / 2,
+		self.width * 0.45 - 24,
+		"right"
+	)
+end
 
 function Options.new(settings, opts)
 	local self = setmetatable({}, Options)
@@ -49,15 +157,17 @@ function Options.new(settings, opts)
 		self:close()
 	end
 
-	self.categories = { "preferences", "graphics", "audio" }
+	self.categories = { "preferences", "graphics", "audio", "controls" }
 	self.categoryIndex = 1
 	self.controlIndex = 1
 	self.footerIndex = 1
 	self.focusArea = "tabs"
 
-	self.titleFont = Resources.font(config.menu.titleFontSize)
-	self.buttonFont = Resources.font(config.menu.buttonFontSize)
-	self.smallFont = Resources.font(config.menu.subtitleFontSize)
+	self.titleFont = Resources.font("DaxlinePro-ExtraBold.ttf", 72)
+	self.buttonFont = Resources.font(config.menu.buttonFontSize + 4)
+	self.smallFont = Resources.font(config.menu.subtitleFontSize + 4)
+	self.footerFont = Resources.font(config.menu.buttonFontSize + 1)
+	self.controlTitleFont = Resources.font("DaxlinePro-ExtraBold.ttf", 36)
 
 	self:createControls()
 
@@ -74,6 +184,7 @@ function Options:createControls()
 			self.tabs,
 			Button.new({
 				label = category,
+				style = TAB_STYLE,
 				action = function()
 					UINavigation.areas.setCategory(self, category)
 				end,
@@ -87,7 +198,6 @@ function Options:createControls()
 		values = config.language.available,
 		index = 1,
 		width = 680,
-		height = 48,
 		onChange = function(value)
 			Localization.setLanguage(value)
 			self.settings.language = value
@@ -101,7 +211,6 @@ function Options:createControls()
 		values = { false, true },
 		index = self.settings.fullscreen and 2 or 1,
 		width = 480,
-		height = 48,
 		onChange = function(value)
 			self:changeFullscreen(value)
 		end,
@@ -130,7 +239,6 @@ function Options:createControls()
 		values = { false, true },
 		index = self.settings.showFPS and 2 or 1,
 		width = 580,
-		height = 48,
 		onChange = function(value)
 			self.settings.showFPS = value
 		end,
@@ -153,7 +261,6 @@ function Options:createControls()
 		label = "",
 		values = config.window.resolutions,
 		width = (config.menu.buttonWidth * 3) - 20,
-		height = 48,
 		onChange = function(value)
 			self:changeResolution(value)
 		end,
@@ -163,7 +270,6 @@ function Options:createControls()
 		label = "",
 		values = VSYNC_VALUES,
 		width = 680,
-		height = 48,
 		onChange = function(value)
 			self:changeVsync(value)
 		end,
@@ -177,6 +283,7 @@ function Options:createControls()
 		max = 1,
 		step = 0.05,
 		width = 380,
+		height = 64,
 		onChange = function(value)
 			self.settings.masterVolume = value
 			love.audio.setVolume(value)
@@ -207,6 +314,54 @@ function Options:createControls()
 		end,
 	})
 
+	for _, selector in ipairs({
+		self.languageSelector,
+		self.fullscreenSelector,
+		self.fpsCounterSelector,
+		self.resolutionSelector,
+		self.vsyncSelector,
+	}) do
+		selector.height = self.masterSlider.height
+	end
+
+	for _, control in ipairs({
+		self.languageSelector,
+		self.fullscreenSelector,
+		self.menuScaleSlider,
+		self.fpsCounterSelector,
+		self.fpsLimitSlider,
+		self.resolutionSelector,
+		self.vsyncSelector,
+		self.masterSlider,
+		self.sfxSlider,
+		self.musicSlider,
+	}) do
+		control.style = CONTROL_STYLE
+	end
+
+	local controlActions = {
+		{ action = "left", labelKey = "moveLeft" },
+		{ action = "right", labelKey = "moveRight" },
+		{ action = "jumpUp", labelKey = "jumpUp" },
+		{ action = "jumpOff", labelKey = "jumpOff" },
+		{ action = "posture", labelKey = "posture" },
+		{ action = "sprint", labelKey = "sprint" },
+	}
+	self.controlRows = {}
+	for _, definition in ipairs(controlActions) do
+		self.controlRows[#self.controlRows + 1] = ControlRow.new({
+			action = definition.action,
+			labelKey = definition.labelKey,
+			beginCapture = function(action)
+				self:startBindingCapture(action)
+			end,
+			isCapturing = function(action)
+				return self.listeningAction == action
+			end,
+		})
+	end
+	self.listeningAction = nil
+
 	-- One list per category. The navigation module moves between these;
 	-- Options only owns the widgets and what their changes mean.
 	self.controlPages = {
@@ -226,13 +381,16 @@ function Options:createControls()
 			self.sfxSlider,
 			self.musicSlider,
 		},
+		self.controlRows,
 	}
 
 	-- Footer buttons
 	self.backButton = Button.new({
 		label = "back",
-		width = 420,
-		height = 48,
+		width = 500,
+		height = 92,
+		shape = "ellipse",
+		style = BACK_STYLE,
 		action = function()
 			self:close()
 		end,
@@ -240,9 +398,12 @@ function Options:createControls()
 
 	self.resetButton = Button.new({
 		label = "reset",
-		width = 420,
-		height = 48,
+		width = 500,
+		height = 92,
+		shape = "ellipse",
+		style = FOOTER_STYLE,
 		action = function()
+			ControlBindings.resetDefaults()
 			local defaults = Settings.reset(config)
 
 			for key, value in pairs(defaults) do
@@ -286,6 +447,28 @@ function Options:createControls()
 	self.ready = true
 end
 
+function Options:startBindingCapture(action)
+	self.listeningAction = action
+end
+
+function Options:finishBindingCapture(binding)
+	local action = self.listeningAction
+	if not action then
+		return
+	end
+	ControlBindings.add(action, binding)
+	self.listeningAction = nil
+end
+
+function Options:clearBindingCapture()
+	local action = self.listeningAction
+	if not action then
+		return
+	end
+	ControlBindings.clear(action)
+	self.listeningAction = nil
+end
+
 function Options:syncControls()
 	for i, language in ipairs(self.languageSelector.values) do
 		if language == self.settings.language then
@@ -321,7 +504,40 @@ end
 -- NAVIGATION
 -- All focus movement, activation and hover rules live in UINavigation.areas.
 function Options:keypressed(key)
+	if self.listeningAction then
+		if key == "backspace" then
+			self:clearBindingCapture()
+		elseif key == "escape" then
+			self.listeningAction = nil
+		else
+			self:finishBindingCapture(ControlBindings.key(key))
+		end
+		return
+	end
+
+	if self.focusArea == "controls" and self.categoryIndex == #self.categories then
+		if key == "return" or key == "kpenter" or key == "enter" then
+			local row = self.controlRows[self.controlIndex]
+			if row then
+				row.beginCapture(row.action)
+			end
+			return
+		end
+	end
+
 	UINavigation.areas.keypressed(self, key)
+end
+
+function Options:joystickpressed(joystick, button)
+	if self.listeningAction then
+		self:finishBindingCapture(ControlBindings.joystick(joystick, button))
+	end
+end
+
+function Options:joystickaxis(joystick, axis, value)
+	if self.listeningAction and math.abs(value) >= 0.7 then
+		self:finishBindingCapture(ControlBindings.axis(joystick, axis, value))
+	end
 end
 
 -- SETTINGS
@@ -384,6 +600,7 @@ function Options:changeVsync(value)
 end
 
 function Options:close()
+	self.listeningAction = nil
 	Settings.save(self.settings)
 
 	if self.onClose then
@@ -399,19 +616,19 @@ end
 
 function Options:layout()
 	local width, height = UIScale.size(self.settings)
+	local scale = math.min(width / config.menu.designWidth, height / config.menu.designHeight)
 
-	local tabWidth = 230
-	local tabHeight = 152
-	local spacing = 32
-
-	local totalWidth = #self.tabs * tabWidth + (#self.tabs - 1) * spacing
-	local startX = (width - totalWidth) / 2
+	local margin = width * 0.05
+	local spacing = width * 0.016
+	local tabWidth = (width - margin * 2 - spacing * (#self.tabs - 1)) / #self.tabs
+	local tabHeight = self.masterSlider.height + 100
+	local startX = margin
 
 	for i, button in ipairs(self.tabs) do
 		button.width = tabWidth
 		button.height = tabHeight
 		button.x = startX + (i - 1) * (tabWidth + spacing)
-		button.y = height * 0.15
+		button.y = height * 0.14
 	end
 
 	local controls = {
@@ -428,6 +645,7 @@ function Options:layout()
 	}
 
 	for _, control in ipairs(controls) do
+		control.width = width * 0.9
 		control.x = (width - control.width) / 2
 	end
 
@@ -445,18 +663,42 @@ function Options:layout()
 	self.musicSlider.y = height * 0.67
 
 	-- Footer buttons. As an overlay, keep them clear of the lobby's bottom bar.
-	local footerOffset = 35
-
+	local footerWidth = math.min(FOOTER_BUTTON_WIDTH, width * 0.44)
+	local footerHeight = math.min(FOOTER_BUTTON_HEIGHT, height * 0.18)
+	self.backButton.width = footerWidth
+	self.backButton.height = footerHeight
+	self.resetButton.width = footerWidth
+	self.resetButton.height = footerHeight
+	local sideMargin = width * FOOTER_BUTTON_SIDE_MARGIN
+	local bottomMargin = FOOTER_BUTTON_BOTTOM_MARGIN
 	if self.asOverlay then
-		local scale = math.min(width / config.menu.designWidth, height / config.menu.designHeight)
-		footerOffset = config.lobby.navBarHeight * scale + config.lobby.overlayFooterGap * scale
+		bottomMargin = FOOTER_OVERLAY_BOTTOM_MARGIN * scale
 	end
+	local footerY = height - footerHeight - bottomMargin
 
-	self.backButton.x = 40
-	self.backButton.y = height - self.backButton.height - footerOffset
+	self.backButton.x = sideMargin
+	self.backButton.y = footerY
 
-	self.resetButton.x = width - self.resetButton.width - 40
-	self.resetButton.y = height - self.resetButton.height - footerOffset
+	self.resetButton.x = width - footerWidth - sideMargin
+	self.resetButton.y = footerY
+
+	local controlWidth = width * 0.9
+	local controlX = (width - controlWidth) / 2
+	local firstControlY = height * 0.355
+	local controlGap = math.max(2, 8 * scale)
+	local availableHeight = math.max(0, footerY - firstControlY - 12 * scale)
+	local rowHeight = math.max(1, math.min(
+		self.masterSlider.height,
+		(availableHeight - controlGap * (#self.controlRows - 1)) / #self.controlRows
+	))
+	local controlStep = rowHeight + controlGap
+	self.controlRowFont = Resources.font(math.max(14, math.floor(math.min(config.menu.subtitleFontSize + 4, rowHeight * 0.52))))
+	for i, row in ipairs(self.controlRows) do
+		row.width = controlWidth
+		row.height = rowHeight
+		row.x = controlX
+		row.y = firstControlY + (i - 1) * controlStep
+	end
 end
 
 -- UPDATE
@@ -500,6 +742,8 @@ function Options:frameUpdate(frameDt, mouseX, mouseY)
 	self.sfxSlider.label = Localization.get("options", "sfxVolume")
 	self.musicSlider.label = Localization.get("options", "musicVolume")
 
+	self.controlTitle = Localization.get("options", "movement")
+
 	self.backButton.label = Localization.get("options", "back")
 	self.resetButton.label = Localization.get("options", "reset")
 
@@ -519,7 +763,7 @@ end
 function Options:draw()
 	local width, height = UIScale.size(self.settings)
 
-	local colors = config.menu
+	local colors = config.ui.colors
 
 	if self.asOverlay then
 		love.graphics.setColor(0, 0, 0, config.lobby.overlayAlpha)
@@ -529,20 +773,45 @@ function Options:draw()
 	end
 
 	love.graphics.setFont(self.titleFont)
-	love.graphics.setColor(colors.textColor)
+	love.graphics.setColor(colors.text)
 
-	love.graphics.printf(Localization.get("options", "title"), 0, height * 0.05, width, "center")
+	love.graphics.printf(Localization.get("options", "title"), 0, height * 0.025, width, "center")
 
 	for _, button in ipairs(self.tabs) do
 		button:draw(self.buttonFont)
 	end
 
-	for _, control in ipairs(UINavigation.areas.getControls(self)) do
-		control:draw(self.smallFont)
+	if self.categoryIndex == #self.categories then
+		love.graphics.setFont(self.controlTitleFont)
+		love.graphics.setColor(colors.text)
+		love.graphics.printf(self.controlTitle, 0, height * 0.315, width, "center")
 	end
 
-	self.backButton:draw(self.smallFont)
-	self.resetButton:draw(self.smallFont)
+	for _, control in ipairs(UINavigation.areas.getControls(self)) do
+		if control.selected then
+			local y = control.y
+			local rowHeight = control.height
+			if
+				control == self.menuScaleSlider
+				or control == self.fpsLimitSlider
+				or control == self.masterSlider
+				or control == self.sfxSlider
+				or control == self.musicSlider
+			then
+				y = y - 8
+				rowHeight = rowHeight + 16
+			end
+			love.graphics.setColor(COLORS.orange[1], COLORS.orange[2], COLORS.orange[3], 0.3)
+			love.graphics.rectangle("fill", 0, y, width, rowHeight, 12, 12)
+		end
+	end
+
+	for _, control in ipairs(UINavigation.areas.getControls(self)) do
+		control:draw(self.categoryIndex == #self.categories and self.controlRowFont or self.smallFont)
+	end
+
+	self.backButton:draw(self.footerFont)
+	self.resetButton:draw(self.footerFont)
 
 	love.graphics.setColor(1, 1, 1, 1)
 end
@@ -550,6 +819,7 @@ end
 -- MOUSE
 
 function Options:mousepressed(x, y, button)
+	self.listeningAction = nil
 	UINavigation.areas.mousepressed(self, x, y, button)
 end
 

@@ -85,6 +85,14 @@ function Session:keyreleased(key)
 	self.controls:keyreleased(key)
 end
 
+function Session:joystickpressed(joystick, button)
+	self.controls:joystickpressed(joystick, button)
+end
+
+function Session:joystickreleased(joystick, button)
+	self.controls:joystickreleased(joystick, button)
+end
+
 function Session:destroyEntity(id)
 	if not self.world:exists(id) then
 		return false

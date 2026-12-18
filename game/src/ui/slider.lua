@@ -16,6 +16,7 @@ function Slider.new(options)
 	self.valueSuffix = options.valueSuffix or "%"
 
 	self.onChange = options.onChange
+	self.style = options.style
 
 	self.x = 0
 	self.y = 0
@@ -161,22 +162,22 @@ end
 
 function Slider:draw(font)
 	love.graphics.setFont(font)
+	local style = self.style
+	local background = style and style.background or { 0.02, 0.02, 0.025, 1 }
+	local border = self.selected and style and style.accent or style and style.border or { 0.30, 0.30, 0.34, 1 }
+	local text = style and style.text or { 0.92, 0.92, 0.95, 1 }
+	local track = style and style.track or { 0.20, 0.20, 0.23, 1 }
+	local fill = style and style.fill or { 0.80, 0.00, 1.00, 1 }
 
-	-- Selection highlight
-	if self.selected then
-		love.graphics.setColor(0.18, 0.02, 0.23, 1)
-	else
-		love.graphics.setColor(0.02, 0.02, 0.025, 1)
-	end
-
+	-- Keep the whole setting row visibly selected, without the old black frame.
+	love.graphics.setColor(background)
 	love.graphics.rectangle("fill", self.x - 12, self.y - 8, self.width + 24, self.height + 16)
 
-	-- Border
-	love.graphics.setColor(0.30, 0.30, 0.34, 1)
+	love.graphics.setColor(border)
 	love.graphics.rectangle("line", self.x - 12, self.y - 8, self.width + 24, self.height + 16)
 
 	-- Label
-	love.graphics.setColor(0.92, 0.92, 0.95, 1)
+	love.graphics.setColor(text)
 	love.graphics.print(self.label, self.x, self.y)
 
 	-- Value display
@@ -217,17 +218,17 @@ function Slider:draw(font)
 		percentage = (self.max > self.min) and ((self.value - self.min) / (self.max - self.min)) or 0
 	end
 
-	love.graphics.setColor(0.20, 0.20, 0.23, 1)
+	love.graphics.setColor(track)
 	love.graphics.rectangle("fill", self.x, barY, self.width, barHeight, 4, 4)
 
 	-- Filled portion
 	local fillWidth = self.width * percentage
 
 	if fillWidth > 4 then
-		love.graphics.setColor(0.80, 0.00, 1.00, 1)
+		love.graphics.setColor(fill)
 		love.graphics.rectangle("fill", self.x, barY, fillWidth, barHeight, 4, 4)
 	elseif fillWidth > 0 then
-		love.graphics.setColor(0.80, 0.00, 1.00, 1)
+		love.graphics.setColor(fill)
 		love.graphics.rectangle("fill", self.x, barY, fillWidth, barHeight)
 	end
 

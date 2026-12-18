@@ -28,6 +28,19 @@ config.language = {
 	available = { "en", "ua", "pl", "test" },
 }
 
+config.controls = {
+	-- Player movement bindings are defaults. User changes are stored separately
+	-- in controls.txt and reset back to this table from the Options menu.
+	movement = {
+		left = { "key:a", "key:left" },
+		right = { "key:d", "key:right" },
+		jumpUp = { "key:space", "key:up" },
+		jumpOff = { "key:down", "key:s" },
+		posture = { "key:lctrl", "key:rctrl" },
+		sprint = { "key:lshift", "key:rshift" },
+	},
+}
+
 config.menu = {
 	--title = "PROJECT ZERO",
 	--subtitle = "IN PROGRESS",

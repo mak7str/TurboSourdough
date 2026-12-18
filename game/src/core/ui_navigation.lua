@@ -639,6 +639,8 @@ function UINavigation.areas.setCategory(state, index, moveFocus)
 
 	if moveFocus ~= false then
 		state.focusArea = "tabs"
+	elseif #UINavigation.areas.getControls(state) == 0 and state.focusArea == "controls" then
+		state.focusArea = "tabs"
 	end
 end
 
@@ -654,6 +656,13 @@ end
 -- crosses into the neighbouring area, like the original Options code.
 function UINavigation.areas.moveControl(state, direction)
 	local count = #UINavigation.areas.getControls(state)
+	if count == 0 then
+		state.focusArea = direction > 0 and "footer" or "tabs"
+		state.controlIndex = 1
+		state.footerIndex = 1
+		return
+	end
+
 	local nextIndex = state.controlIndex + direction
 
 	if nextIndex < 1 then
@@ -681,14 +690,23 @@ function UINavigation.areas.keypressed(state, key)
 		elseif state.focusArea == "controls" then
 			UINavigation.areas.moveControl(state, -1)
 		else
-			-- footer -> last control
-			state.focusArea = "controls"
-			state.controlIndex = #UINavigation.areas.getControls(state)
+			local controlCount = #UINavigation.areas.getControls(state)
+			if controlCount > 0 then
+				state.focusArea = "controls"
+				state.controlIndex = controlCount
+			else
+				state.focusArea = "tabs"
+			end
 		end
 	elseif isDown(key) then
 		if state.focusArea == "tabs" then
-			state.focusArea = "controls"
-			state.controlIndex = 1
+			if #UINavigation.areas.getControls(state) > 0 then
+				state.focusArea = "controls"
+				state.controlIndex = 1
+			else
+				state.focusArea = "footer"
+				state.footerIndex = 1
+			end
 		elseif state.focusArea == "controls" then
 			UINavigation.areas.moveControl(state, 1)
 		else
@@ -736,13 +754,16 @@ function UINavigation.areas.updateHover(state, frameDt, mouseX, mouseY)
 		button.selected = (i == state.categoryIndex)
 		button.focused = (state.focusArea == "tabs" and i == state.categoryIndex)
 		button:update(frameDt, mouseX, mouseY, mouseActive)
+		if not mouseActive and not button.selected then
+			button.hover = 0
+		end
 	end
 
 	local controls = UINavigation.areas.getControls(state)
 
 	for i, control in ipairs(controls) do
 		local keyboardFocus = (state.focusArea == "controls" and i == state.controlIndex)
-		local mouseHover = control:contains(mouseX, mouseY)
+		local mouseHover = mouseActive and control:contains(mouseX, mouseY)
 
 		control.selected = keyboardFocus or mouseHover
 		control.focused = keyboardFocus
@@ -754,11 +775,14 @@ function UINavigation.areas.updateHover(state, frameDt, mouseX, mouseY)
 
 	for i, button in ipairs(state.footerButtons) do
 		local keyboardFocus = (state.focusArea == "footer" and i == state.footerIndex)
-		local mouseHover = button:contains(mouseX, mouseY)
+		local mouseHover = mouseActive and button:contains(mouseX, mouseY)
 
 		button.selected = keyboardFocus or mouseHover
 		button.focused = keyboardFocus
 		button:update(frameDt, mouseX, mouseY, mouseActive)
+		if not mouseActive and not keyboardFocus then
+			button.hover = 0
+		end
 	end
 end
 
