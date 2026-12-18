@@ -1,39 +1,44 @@
--- game/src/gameplay/systems/stamina.lua
--- Sprint drains stamina: a constant part while sprinting, plus an extra part
--- that grows with actual speed. Everything else regenerates after a delay.
+-- Sprint drains stamina; stationary entities recover faster after the delay.
 local Stamina = {}
 
 function Stamina.update(world, dt)
-	for id in world:query({
-		"stamina",
-		"intent",
-		"jumpState",
-		"velocity",
-	}) do
+	for id in world:query({ "stamina", "intent", "jumpState", "posture", "velocity" }) do
 		local stamina = world:get(id, "stamina")
 		local intent = world:get(id, "intent")
 		local state = world:get(id, "jumpState")
-		local vel = world:get(id, "velocity")
+		local posture = world:get(id, "posture")
+		local velocity = world:get(id, "velocity")
 
-		local sprinting = intent.sprintHeld
+		local speedSquared = velocity.x * velocity.x + velocity.y * velocity.y
+		local idleThreshold = stamina.idleSpeedThreshold or 8
+		local moving = speedSquared > idleThreshold * idleThreshold
+		local sprinting = moving
+			and intent.sprintHeld
 			and intent.moveX ~= 0
 			and stamina.current > 0
 			and state.charging ~= true
 
 		if state.charging then
-			-- Charging is an action too: no free stamina while winding up.
+			-- Charging is an active action and does not regenerate stamina.
 			stamina.regenTimer = stamina.delay
 		elseif sprinting then
-			local speed = math.abs(vel.x)
 			local drain = stamina.sprintBaseDrain
-				+ stamina.sprintSpeedDrain * speed
+				+ stamina.sprintSpeedDrain * math.abs(velocity.x)
+			local postureMultiplier = posture.current == "lay" and posture.layStaminaMultiplier
+				or posture.current == "duck" and posture.duckStaminaMultiplier
+				or 1
 
-			stamina.current = math.max(0, stamina.current - drain * dt)
+			stamina.current = math.max(0, stamina.current - drain * postureMultiplier * dt)
 			stamina.regenTimer = stamina.delay
 		elseif (stamina.regenTimer or 0) > 0 then
 			stamina.regenTimer = math.max(0, stamina.regenTimer - dt)
 		else
-			stamina.current = math.min(stamina.max, stamina.current + stamina.regen * dt)
+			local postureMultiplier = posture.current == "lay" and posture.layRegenMultiplier or 1
+			local idleMultiplier = moving and 1 or (stamina.idleRegenMultiplier or 1.2)
+			stamina.current = math.min(
+				stamina.max,
+				stamina.current + stamina.regen * postureMultiplier * idleMultiplier * dt
+			)
 		end
 	end
 end

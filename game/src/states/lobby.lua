@@ -12,28 +12,25 @@ local Resources = require("src.core.resources")
 local UIScale = require("src.core.ui_scale")
 local UINavigation = require("src.core.ui_navigation")
 
-local World = require("src.ecs.world")
-local Components = require("src.gameplay.components")
-local Spawn = require("src.gameplay.spawn")
-local Level = require("data.levels.home")
-
-local Physics = require("src.gameplay.physics")
-local Input = require("src.gameplay.systems.input")
-local Movement = require("src.gameplay.systems.movement")
-local Jump = require("src.gameplay.systems.jump")
-local Stamina = require("src.gameplay.systems.stamina")
+local GameplaySession = require("src.gameplay.session")
+local Camera = require("src.core.camera")
+local ShapeGeometry = require("src.core.shape_geometry")
 
 local FOCUS_GAMEPLAY = 1
 local FOCUS_MENU = 2
 
-local JUMP_KEYS = {
-	space = true,
-	up = true,
-	w = true,
-}
+local function heldZoomDirection()
+	local direction = 0
 
-local function isJumpKey(key)
-	return JUMP_KEYS[key] == true
+	if love.keyboard.isDown("+", "=", "kp+") then
+		direction = direction + 1
+	end
+
+	if love.keyboard.isDown("-", "_", "kp-") then
+		direction = direction - 1
+	end
+
+	return direction
 end
 
 local function navigationHovered(navigationBar, x, y)
@@ -48,34 +45,109 @@ local function navigationHovered(navigationBar, x, y)
 	return false
 end
 
+local function drawEntity(world, id, pos, size)
+	local shapeData = world:has(id, "shape") and world:get(id, "shape") or {}
+	local shapeType = shapeData.type or "rectangle"
+	local direction = shapeData.direction or "right"
+	local vertices = shapeData.vertices
+	local hw = size.width / 2
+	local hh = size.height / 2
+	local cx = pos.x + hw
+	local cy = pos.y + hh
+
+	if world:has(id, "static") then
+		love.graphics.setColor(0.35, 0.78, 0.42, 1)
+	else
+		love.graphics.setColor(0.95, 0.52, 0.14, 1)
+	end
+
+	if shapeType == "aabb" or shapeType == "rectangle" then
+		love.graphics.rectangle("fill", pos.x, pos.y, size.width, size.height)
+		return
+	end
+
+	if shapeType == "oval" then
+		love.graphics.ellipse("fill", cx, cy, hw, hh)
+		return
+	end
+
+	if shapeType == "circle" then
+		local radius = shapeData.radius or hw
+		local circleVertices = ShapeGeometry.vertices(radius * 2, radius * 2, shapeData.segments)
+
+		love.graphics.push()
+		love.graphics.translate(cx, cy)
+		love.graphics.polygon("fill", unpack(circleVertices))
+		love.graphics.pop()
+		return
+	end
+
+	if shapeType == "slope" then
+		love.graphics.push()
+		love.graphics.translate(cx, cy)
+
+		if direction == "left" then
+			love.graphics.polygon("fill", -hw, -hh, -hw, hh, hw, hh)
+		else
+			love.graphics.polygon("fill", -hw, hh, hw, hh, hw, -hh)
+		end
+
+		love.graphics.pop()
+		return
+	end
+
+	if shapeType == "polygon" then
+		assert(vertices, "polygon shape needs vertices")
+		love.graphics.push()
+		love.graphics.translate(cx, cy)
+		love.graphics.polygon("fill", unpack(vertices))
+		love.graphics.pop()
+		return
+	end
+
+	if shapeType == "edge" then
+		assert(vertices, "edge shape needs vertices")
+		love.graphics.setLineWidth(6)
+		love.graphics.line(cx + vertices[1], cy + vertices[2], cx + vertices[3], cy + vertices[4])
+		love.graphics.setLineWidth(1)
+		return
+	end
+
+	error("unsupported render shape: " .. tostring(shapeType))
+end
+
 local Lobby = {}
 Lobby.__index = Lobby
+
+-- LÖVE 11 uses Lua 5.1 (global unpack); plain lua 5.4 uses table.unpack.
+local unpack = table.unpack or unpack
 
 function Lobby.new(settings)
 	local self = setmetatable({}, Lobby)
 
 	self.settings = settings
 
-	self.world = World.new()
-	Components.register(self.world)
+	self.gameplay = GameplaySession.new()
+	self.world = self.gameplay.world
+	self.playerId = self.gameplay.playerId
+	self.level = self.gameplay.level
 
-	self.physics = Physics.new(self.world, Level)
-
-	self.playerId = Spawn.player(self.world, Level.player, self.physics)
-	self.platformIds = {}
-
-	for _, placement in ipairs(Level.platforms) do
-		self.platformIds[#self.platformIds + 1] = Spawn.platform(self.world, placement, self.physics)
-	end
+	self.camera = Camera.new({
+		scale = 0.75,
+		minScale = 0.2,
+		maxScale = 3,
+		zoomSpeed = 0.8,
+		zoomRamp = 1,
+		maxZoomStrength = 2,
+		zoomDecay = 5,
+		zoomSmoothing = 14,
+	})
 
 	self.selectedRow = 0
 	self.selectedCol = 0
 	self.keyboardNav = false
 	self.focusIndex = FOCUS_GAMEPLAY
 	self.navHover = false
-	self.jumpDown = {}
-	self.jumpPressedQueued = false
-	self.jumpReleasedQueued = false
 
 	self.status = ""
 	self.fadeTimer = 0
@@ -133,25 +205,13 @@ function Lobby:hasOverlay()
 	return self.exitDialog ~= nil or self.optionsMenu ~= nil or self.playoption ~= nil
 end
 
-function Lobby:anyJumpKeyDown()
-	for key in pairs(JUMP_KEYS) do
-		if self.jumpDown[key] then
-			return true
-		end
-	end
-
-	return false
-end
-
 function Lobby:setFocus(index)
 	if self.focusIndex == index then
 		return
 	end
 
 	self.focusIndex = index
-	self.jumpDown = {}
-	self.jumpPressedQueued = false
-	self.jumpReleasedQueued = false
+	self.gameplay:clearControls()
 
 	if index == FOCUS_GAMEPLAY then
 		UINavigation.rows.clearFocus(self, {
@@ -173,34 +233,29 @@ function Lobby:updateMouseFocus(x, y)
 end
 
 function Lobby:fixedUpdate(step)
-	self.world.tick = self.world.tick + 1
-
 	local gameplayActive = self.focusIndex == FOCUS_GAMEPLAY and not self:hasOverlay()
+	self.gameplay:fixedUpdate(step, gameplayActive)
+end
 
-	-- One plain command per fixed step. Later this is what replay/net sends.
-	local command = {
-		tick = self.world.tick,
-		left = gameplayActive and love.keyboard.isDown("a", "left") or false,
-		right = gameplayActive and love.keyboard.isDown("d", "right") or false,
-		sprintHeld = gameplayActive and love.keyboard.isDown("lshift", "rshift") or false,
-		jumpPressed = gameplayActive and self.jumpPressedQueued or false,
-		jumpHeld = gameplayActive and self:anyJumpKeyDown() or false,
-		jumpReleased = gameplayActive and self.jumpReleasedQueued or false,
-	}
+function Lobby:getCameraTarget()
+	-- Camera follows the player centre. If there is no player, keep view centred.
+	if
+		self.playerId
+		and self.world:exists(self.playerId)
+		and self.world:has(self.playerId, "position")
+		and self.world:has(self.playerId, "size")
+	then
+		local pos = self.world:get(self.playerId, "position")
+		local size = self.world:get(self.playerId, "size")
+		return pos.x + size.width / 2, pos.y + size.height / 2
+	end
 
-	self.jumpPressedQueued = false
-	self.jumpReleasedQueued = false
+	return (self.level.width or self.width) / 2, (self.level.height or self.height) / 2
+end
 
-	local ctx = {
-		physics = self.physics,
-		maxFallSpeed = Level.maxFallSpeed,
-	}
-
-	Input.update(self.world, step, command)
-	Movement.update(self.world, step, ctx)
-	Stamina.update(self.world, step)
-	Jump.update(self.world, step, ctx)
-	self.physics:update(step, ctx.maxFallSpeed)
+function Lobby:updateCamera()
+	local targetX, targetY = self:getCameraTarget()
+	self.camera:follow(targetX, targetY, self.width, self.height, self.level.width, self.level.height)
 end
 
 function Lobby:layout()
@@ -226,6 +281,8 @@ function Lobby:layout()
 	if self.exitDialog then
 		self.exitDialog:layout(width, height)
 	end
+
+	self:updateCamera()
 end
 
 function Lobby:showStatus(section, key)
@@ -281,6 +338,9 @@ function Lobby:frameUpdate(frameDt)
 		end
 	end
 
+	self.camera:updateZoom(frameDt, heldZoomDirection())
+	self:updateCamera()
+
 	local rawX, rawY = love.mouse.getPosition()
 	local mouseX, mouseY = UIScale.toLocal(rawX, rawY, self.settings)
 
@@ -318,39 +378,25 @@ function Lobby:draw()
 	love.graphics.setColor(0.4, 0.3, 0.6, 0.6)
 	love.graphics.rectangle("fill", 0, 0, width, height)
 
+	self.camera:apply()
+
 	for id in self.world:query({ "position", "size" }) do
 		local pos = self.world:get(id, "position")
 		local size = self.world:get(id, "size")
-
-		if self.world:has(id, "static") then
-			love.graphics.setColor(0.35, 0.78, 0.42, 1)
+		local posture = self.world:has(id, "posture") and self.world:get(id, "posture") or nil
+		if posture then
+			local visualHeight = posture.visualHeight or size.height
+			local visualPos = { x = pos.x, y = pos.y + size.height - visualHeight }
+			local visualSize = { width = size.width, height = visualHeight }
+			drawEntity(self.world, id, visualPos, visualSize)
 		else
-			love.graphics.setColor(0.95, 0.52, 0.14, 1)
-		end
-
-		if self.world:has(id, "slope") then
-			local slope = self.world:get(id, "slope")
-			local direction = slope.direction or "right"
-
-			if direction == "left" then
-				love.graphics.polygon("fill",
-					pos.x, pos.y,
-					pos.x, pos.y + size.height,
-					pos.x + size.width, pos.y + size.height
-				)
-			else
-				love.graphics.polygon("fill",
-					pos.x, pos.y + size.height,
-					pos.x + size.width, pos.y + size.height,
-					pos.x + size.width, pos.y
-				)
-			end
-		else
-			love.graphics.rectangle("fill", pos.x, pos.y, size.width, size.height)
+			drawEntity(self.world, id, pos, size)
 		end
 	end
 
 	love.graphics.setColor(1, 1, 1, 1)
+
+	self.camera:clear()
 
 	self.navigationBar:draw()
 
@@ -379,9 +425,7 @@ function Lobby:draw()
 		love.graphics.setColor(1, 1, 1, 1)
 	end
 
-	if self.world:has(self.playerId, "jumpState")
-		and self.world:has(self.playerId, "movement")
-	then
+	if self.world:has(self.playerId, "jumpState") and self.world:has(self.playerId, "movement") then
 		local state = self.world:get(self.playerId, "jumpState")
 
 		if state.charging then
@@ -547,24 +591,13 @@ function Lobby:keypressed(key)
 		return
 	end
 
-	if isJumpKey(key) and self.focusIndex == FOCUS_GAMEPLAY then
-		if not self.jumpDown[key] then
-			self.jumpPressedQueued = true
-		end
-		self.jumpDown[key] = true
+	if self.focusIndex == FOCUS_GAMEPLAY then
+		self.gameplay:keypressed(key)
 	end
 end
 
 function Lobby:keyreleased(key)
-	if not isJumpKey(key) or not self.jumpDown[key] then
-		return
-	end
-
-	self.jumpDown[key] = nil
-
-	if not self:anyJumpKeyDown() then
-		self.jumpReleasedQueued = true
-	end
+	self.gameplay:keyreleased(key)
 end
 
 function Lobby:resize()

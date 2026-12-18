@@ -1,17 +1,22 @@
 -- game/src/gameplay/components.lua
 -- Component TYPES used by the prototype. No behaviour, no LÖVE.
 local Components = {
+	"content",
 	"position",
 	"size",
 	"velocity",
 	"body",
+	"weight",
 	"movement",
+	"effectiveMovement",
+	"effectivePhysics",
 	"stamina",
 	"intent",
 	"jumpState",
 	"playerControl",
+	"posture",
 	"static",
-	"slope",
+	"shape",
 }
 
 function Components.register(world)
