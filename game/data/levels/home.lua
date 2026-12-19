@@ -5,7 +5,7 @@ return {
 	platformEntity = "entity.platform.base",
 	-- World physics are level-wide and independent of entity tuning.
 	pixelsPerMeter = 64,
-	levelGravity = 2000,
+	levelGravity = 2200,
 	freeFallSpeed = 10000,
 	oneWayMargin = 8,
 

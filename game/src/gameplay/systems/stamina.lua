@@ -1,5 +1,6 @@
 -- Sprint drains stamina; stationary entities recover faster after the delay.
 local Stamina = {}
+local MOVING_SPEED_THRESHOLD = 8
 
 function Stamina.update(world, dt)
 	for id in world:query({ "stamina", "intent", "jumpState", "posture", "velocity" }) do
@@ -10,8 +11,8 @@ function Stamina.update(world, dt)
 		local velocity = world:get(id, "velocity")
 
 		local speedSquared = velocity.x * velocity.x + velocity.y * velocity.y
-		local idleThreshold = stamina.idleSpeedThreshold or 8
-		local moving = speedSquared > idleThreshold * idleThreshold
+		local stationary = math.abs(intent.moveX or 0) < 0.001
+		local moving = speedSquared > MOVING_SPEED_THRESHOLD * MOVING_SPEED_THRESHOLD
 		local sprinting = moving
 			and intent.sprintHeld
 			and intent.moveX ~= 0
@@ -34,10 +35,13 @@ function Stamina.update(world, dt)
 			stamina.regenTimer = math.max(0, stamina.regenTimer - dt)
 		else
 			local postureMultiplier = posture.current == "lay" and posture.layRegenMultiplier or 1
-			local idleMultiplier = moving and 1 or (stamina.idleRegenMultiplier or 1.2)
+			local regenRate = stamina.regen
+			if stationary then
+				regenRate = stamina.stationaryRegen or stamina.regen * 1.2
+			end
 			stamina.current = math.min(
 				stamina.max,
-				stamina.current + stamina.regen * postureMultiplier * idleMultiplier * dt
+				stamina.current + regenRate * postureMultiplier * dt
 			)
 		end
 	end

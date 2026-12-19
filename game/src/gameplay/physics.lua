@@ -420,10 +420,14 @@ function Physics:canResizeBodyHeight(id, height)
 	for otherId in self.world:query({ "body", "static" }) do
 		if otherId ~= id then
 			local obstacle = self.world:get(otherId, "body")
-			local vertices = entityShapeVertices(self.world, otherId, obstacle.width, obstacle.height)
-			vertices = worldVertices(obstacle.object, vertices)
-			if polygonsOverlap(candidate, vertices, 0.5) then
-				return false
+			-- AABB platforms are one-way: the player can pass through their
+			-- underside, so they must not prevent a posture collider from growing.
+			if not obstacle.oneWay then
+				local vertices = entityShapeVertices(self.world, otherId, obstacle.width, obstacle.height)
+				vertices = worldVertices(obstacle.object, vertices)
+				if polygonsOverlap(candidate, vertices, 0.5) then
+					return false
+				end
 			end
 		end
 	end
