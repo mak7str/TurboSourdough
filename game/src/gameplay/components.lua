@@ -11,6 +11,8 @@ local Components = {
 	"effectiveMovement",
 	"effectivePhysics",
 	"stamina",
+	"health",
+	"zombieAI",
 	"intent",
 	"jumpState",
 	"playerControl",

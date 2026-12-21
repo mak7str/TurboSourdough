@@ -1,5 +1,6 @@
 -- Gameplay composition root: creates the ECS world and registers the fixed
 -- update pipeline. Lobby owns UI/focus and calls this session.
+local config = require("general")
 local World = require("src.ecs.world")
 local SystemRunner = require("src.ecs.system_runner")
 local Components = require("src.gameplay.components")
@@ -15,6 +16,7 @@ local Drop = require("src.gameplay.systems.drop")
 local Movement = require("src.gameplay.systems.movement")
 local Stamina = require("src.gameplay.systems.stamina")
 local Jump = require("src.gameplay.systems.jump")
+local ZombieAI = require("src.gameplay.systems.zombie_ai")
 local Wrap = require("src.gameplay.systems.wrap")
 
 local Session = {}
@@ -30,6 +32,7 @@ local function makeSystems(physics)
 	systems:register("movement", Movement.update)
 	systems:register("stamina", Stamina.update)
 	systems:register("jump", Jump.update)
+	systems:register("zombieAI", ZombieAI.update)
 	systems:register("physics", function(_, dt)
 		physics:update(dt)
 	end)
@@ -37,9 +40,10 @@ local function makeSystems(physics)
 	return systems
 end
 
-function Session.new(level)
+function Session.new(level, settings)
 	local self = setmetatable({}, Session)
 	self.level = level or DefaultLevel
+	self.settings = settings
 	self.world = World.new()
 	Components.register(self.world)
 	self.physics = Physics.new(self.world, self.level)
@@ -58,6 +62,16 @@ function Session.new(level)
 		)
 	end
 
+	self.zombieIds = {}
+	for _, placement in ipairs(self.level.zombies or {}) do
+		self.zombieIds[#self.zombieIds + 1] = Spawn.entity(
+			self.world,
+			placement.entity or self.level.zombieEntity or "entity.zombie.base",
+			placement,
+			self.physics
+		)
+	end
+
 	return self
 end
 
@@ -70,11 +84,25 @@ function Session:fixedUpdate(dt, gameplayActive)
 		command = command,
 		physics = self.physics,
 		level = self.level,
+		playerId = self.playerId,
+		jumpMechanic = self.settings and self.settings.jumpMechanic or config.jumpMechanic,
 	})
 end
 
 function Session:clearControls()
 	self.controls:clear()
+end
+
+function Session:setJumpMechanic(mechanic)
+	return Jump.setMechanic(self.world, self.settings, mechanic)
+end
+
+function Session:toggleJumpMechanic()
+	return Jump.toggleMechanic(self.world, self.settings)
+end
+
+function Session:clearJumpCharge()
+	Jump.clearCharging(self.world)
 end
 
 function Session:keypressed(key)

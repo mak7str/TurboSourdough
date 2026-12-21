@@ -81,6 +81,11 @@ config.play = {
 	defaultMap = "random",
 }
 
+-- Jump defaults. Advanced keeps the existing hold-to-charge mechanic;
+-- a nil switcher means in-game switching is disabled.
+config.jumpMechanic = "simple"
+config.jumpSwitcher = nil
+
 config.ui = {
 	-- Shared interface colour language. Existing screens keep using
 	-- config.menu colours; new industrial UI components read from here.

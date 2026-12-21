@@ -1,4 +1,7 @@
--- Reusable authored definitions. Instance state is initialized by gameplay.spawn.
+-- All authored entity definitions in one place. Stable ids are the keys.
+-- Runtime instance state is initialized by gameplay.spawn.
+local Slopes = require("data.movement.slopes")
+
 return {
 	["entity.player.base"] = {
 		components = {
@@ -12,14 +15,8 @@ return {
 				deceleration = 4200,
 				airAcceleration = 1100,
 				airDeceleration = 2200,
-				slopeResponse = 9,
-				slopeUphillPenalty = 0.9,
-				slopeDownhillBonus = 1.2,
-				slopeSpeedLimitFactor = 1.15,
-				slopeOverspeedBrake = 3000,
-				slopeOverspeedResponse = 20,
-				slopeHoldAngle = 45,
-				slopeHoldDeceleration = 3200,
+				-- One shared slope tune; no per-entity copies.
+				slopes = Slopes,
 				jumpChargeTime = 0.5,
 				jumpMinCharge = 0.07,
 				wallJumpSpeed = 460,
@@ -39,6 +36,7 @@ return {
 				stationaryRegen = 39.6,
 				delay = 0.1,
 			},
+			health = { current = 100, max = 100 },
 			playerControl = {},
 			posture = {
 				standHeight = 128,
@@ -62,5 +60,35 @@ return {
 			static = {},
 		},
 		physics = { friction = 0.5 },
+	},
+	["entity.zombie.base"] = {
+		components = {
+			size = { width = 64, height = 128 },
+			shape = { type = "oval", segments = 8, color = { 0.85, 0.16, 0.16, 1 } },
+			velocity = { x = 0, y = 0 },
+			movement = {
+				maxSpeed = 140,
+				acceleration = 1800,
+				deceleration = 2400,
+				-- Same slope mechanics as the player, same single tune.
+				slopes = Slopes,
+			},
+			health = { current = 100, max = 100 },
+			zombieAI = {
+				direction = -1,
+				sightRadius = 400,
+				chaseMultiplier = 2,
+				speedVariance = 0.18,
+				edgeProbe = 18,
+				groundProbe = 24,
+				obstacleProbe = 12,
+				jumpSpeed = 850,
+				jumpDelay = 0.7,
+				turnDelay = 0.25,
+				backoffTime = 0.35,
+				stuckTime = 0.18,
+			},
+		},
+		physics = { fixedRotation = true, friction = 0 },
 	},
 }

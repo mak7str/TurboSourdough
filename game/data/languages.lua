@@ -109,6 +109,10 @@ return {
 			jumpOff = "DROP THROUGH PLATFORM",
 			posture = "CHANGE POSTURE",
 			sprint = "SPRINT (DOUBLE TAP L/R OR ASSIGNED KEY)",
+			jumpMechanic = "JUMP MECHANIC",
+			jumpSwitcher = "JUMP SWITCHER",
+			simple = "SIMPLE",
+			advanced = "ADVANCED",
 			noKey = "NO KEY",
 			pressInput = "PRESS A KEY OR JOYSTICK INPUT",
 		},
@@ -222,6 +226,10 @@ return {
 			jumpOff = "ЗІЙТИ З ПЛАТФОРМИ",
 			posture = "ЗМІНИТИ ПОЗУ",
 			sprint = "СПРИНТ (ДВІЧІ ЛІВОРУЧ / ПРАВОРУЧ АБО КЛАВІША)",
+			jumpMechanic = "МЕХАНІКА СТРИБКА",
+			jumpSwitcher = "ЗМІНА МЕХАНІКИ СТРИБКА",
+			simple = "ПРОСТА",
+			advanced = "ПРОСУНУТА",
 			noKey = "НЕ ПРИЗНАЧЕНО",
 			pressInput = "НАТИСНІТЬ КЛАВІШУ АБО КНОПКУ ДЖОЙСТИКА",
 		},
@@ -333,6 +341,10 @@ return {
 			jumpOff = "ZEJDŹ Z PLATFORMY",
 			posture = "ZMIANA POSTAWY",
 			sprint = "SPRINT (DWUKLIK LEWO / PRAWO LUB PRZYPISANY KLAWISZ)",
+			jumpMechanic = "MECHANIKA SKOKU",
+			jumpSwitcher = "PRZEŁĄCZANIE SKOKU",
+			simple = "PROSTA",
+			advanced = "ZAAWANSOWANA",
 			noKey = "BRAK PRZYPISANIA",
 			pressInput = "NACIŚNIJ KLAWISZ LUB PRZYCISK PADA",
 		},
@@ -364,7 +376,14 @@ return {
 
 		playsingle = {},
 
-		options = {},
+		options = {
+			-- Debug locale: show the key itself instead of English text.
+			-- Other missing keys keep the existing key/fallback behaviour.
+			jumpMechanic = "[jumpMechanic]",
+			jumpSwitcher = "[jumpSwitcher]",
+			simple = "[simple]",
+			advanced = "[advanced]",
+		},
 
 		common = {},
 

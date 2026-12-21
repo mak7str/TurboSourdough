@@ -3,6 +3,7 @@
 return {
 	id = "level.home.traversal",
 	platformEntity = "entity.platform.base",
+	zombieEntity = "entity.zombie.base",
 	-- World physics are level-wide and independent of entity tuning.
 	pixelsPerMeter = 64,
 	levelGravity = 2200,
@@ -20,12 +21,28 @@ return {
 		position = { x = 7968, y = 1372 },
 	},
 
+	-- Test zombies: one close for chasing, two further out for wandering.
+	zombies = {
+		{
+			id = "home.zombie.01",
+			position = { x = 8040, y = 1372 },
+		},
+		{
+			id = "home.zombie.02",
+			position = { x = 7660, y = 1372 },
+		},
+		{
+			id = "home.zombie.03",
+			position = { x = 8520, y = 1502 },
+		},
+	},
+
 	platforms = {
 		-- Central spawn deck.
 		{
 			id = "home.platform.spawn_deck",
 			position = { x = 7600, y = 1500 },
-			size = { width = 800, height = 28 },
+			size = { width = 8000, height = 28 },
 		},
 
 		-- Right route: short hops into an uphill ramp, then a low tunnel.

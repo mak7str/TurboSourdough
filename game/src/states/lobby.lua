@@ -7,10 +7,12 @@ local NavigationBar = require("src.ui.lobby.navigation_bar")
 local ConfirmDialog = require("src.ui.lobby.confirm_dialog")
 
 local Localization = require("src.core.localization")
+local Settings = require("src.core.settings")
 local Resources = require("src.core.resources")
 local UIScale = require("src.core.ui_scale")
 local UINavigation = require("src.core.ui_navigation")
 
+local ControlBindings = require("src.gameplay.control_bindings")
 local GameplaySession = require("src.gameplay.session")
 local Camera = require("src.core.camera")
 local ShapeGeometry = require("src.core.shape_geometry")
@@ -54,7 +56,10 @@ local function drawEntity(world, id, pos, size)
 	local cx = pos.x + hw
 	local cy = pos.y + hh
 
-	if world:has(id, "static") then
+	local color = shapeData.color
+	if color then
+		love.graphics.setColor(color[1] or 1, color[2] or 1, color[3] or 1, color[4] or 1)
+	elseif world:has(id, "static") then
 		love.graphics.setColor(0.35, 0.78, 0.42, 1)
 	else
 		love.graphics.setColor(0.95, 0.52, 0.14, 1)
@@ -126,7 +131,7 @@ function Lobby.new(settings)
 
 	self.settings = settings
 
-	self.gameplay = GameplaySession.new()
+	self.gameplay = GameplaySession.new(nil, settings)
 	self.world = self.gameplay.world
 	self.playerId = self.gameplay.playerId
 	self.level = self.gameplay.level
@@ -203,6 +208,22 @@ end
 
 function Lobby:hasOverlay()
 	return self.exitDialog ~= nil or self.optionsMenu ~= nil or self.playoption ~= nil or self.creditsMenu ~= nil
+end
+
+-- The switcher uses the same binding strings as the Controls tab, but is
+-- handled here because raw key/joystick events arrive at the lobby first.
+function Lobby:isJumpSwitchInput(input)
+	return input ~= nil and self.settings.jumpSwitcher == input
+end
+
+function Lobby:handleJumpSwitch(input)
+	if not self:isJumpSwitchInput(input) then
+		return false
+	end
+
+	self.gameplay:toggleJumpMechanic()
+	Settings.save(self.settings)
+	return true
 end
 
 function Lobby:setFocus(index)
@@ -314,6 +335,9 @@ function Lobby:openOptions()
 	self.gameplay:clearControls()
 	self.optionsMenu = Options.new(self.settings, {
 		asOverlay = true,
+		onJumpMechanicChange = function(value)
+			self.gameplay:setJumpMechanic(value)
+		end,
 		onClose = function()
 			self.optionsMenu = nil
 			self:layout()
@@ -460,10 +484,25 @@ function Lobby:draw()
 	love.graphics.print("FOCUS: " .. focusLabel, 22 * self.scale, 22 * self.scale)
 	love.graphics.setColor(1, 1, 1, 1)
 
+	if self.world:has(self.playerId, "health") then
+		local health = self.world:get(self.playerId, "health")
+		local barX = 22 * self.scale
+		local barY = 40 * self.scale
+		local barWidth = 120 * self.scale
+		local barHeight = 8 * self.scale
+		local ratio = math.max(0, math.min(1, health.current / health.max))
+
+		love.graphics.setColor(0.15, 0.15, 0.18, 0.8)
+		love.graphics.rectangle("fill", barX, barY, barWidth, barHeight)
+		love.graphics.setColor(0.85, 0.18, 0.18, 1)
+		love.graphics.rectangle("fill", barX, barY, barWidth * ratio, barHeight)
+		love.graphics.setColor(1, 1, 1, 1)
+	end
+
 	if self.world:has(self.playerId, "stamina") then
 		local stamina = self.world:get(self.playerId, "stamina")
 		local barX = 22 * self.scale
-		local barY = 48 * self.scale
+		local barY = 52 * self.scale
 		local barWidth = 120 * self.scale
 		local barHeight = 8 * self.scale
 		local ratio = math.max(0, math.min(1, stamina.current / stamina.max))
@@ -483,7 +522,7 @@ function Lobby:draw()
 			local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
 			local ratio = math.max(0, math.min(1, (state.charge or 0) / chargeTime))
 			local barX = 22 * self.scale
-			local barY = 60 * self.scale
+			local barY = 64 * self.scale
 			local barWidth = 120 * self.scale
 			local barHeight = 8 * self.scale
 
@@ -661,7 +700,9 @@ function Lobby:keypressed(key)
 	end
 
 	if self.focusIndex == FOCUS_GAMEPLAY then
-		self.gameplay:keypressed(key)
+		if not self:handleJumpSwitch(ControlBindings.key(key)) then
+			self.gameplay:keypressed(key)
+		end
 	end
 end
 
@@ -671,14 +712,19 @@ function Lobby:keyreleased(key)
 		return
 	end
 
-	self.gameplay:keyreleased(key)
+	if not self:isJumpSwitchInput(ControlBindings.key(key)) then
+		self.gameplay:keyreleased(key)
+	end
 end
 
 function Lobby:joystickpressed(joystick, button)
 	if self.optionsMenu then
 		self.optionsMenu:joystickpressed(joystick, button)
 	elseif not self:hasOverlay() then
-		self.gameplay:joystickpressed(joystick, button)
+		local input = ControlBindings.joystick(joystick, button)
+		if not self:handleJumpSwitch(input) then
+			self.gameplay:joystickpressed(joystick, button)
+		end
 	end
 end
 
@@ -686,7 +732,11 @@ function Lobby:joystickreleased(joystick, button)
 	if self.optionsMenu then
 		return
 	end
-	self.gameplay:joystickreleased(joystick, button)
+
+	local input = ControlBindings.joystick(joystick, button)
+	if not self:isJumpSwitchInput(input) then
+		self.gameplay:joystickreleased(joystick, button)
+	end
 end
 
 function Lobby:joystickaxis(joystick, axis, value)

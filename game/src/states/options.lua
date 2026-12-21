@@ -14,6 +14,7 @@ local ControlBindings = require("src.gameplay.control_bindings")
 -- Value 2 printed "ADAPTIVE" in the UI while the driver got an invalid mode.
 local VSYNC_VALUES = { 0, 1, -1 }
 local VSYNC_LABEL_KEYS = { "off", "on", "adaptive" }
+local JUMP_MECHANICS = { "simple", "advanced" }
 local COLORS = config.ui.colors
 
 -- Footer button sizing and placement: adjust these values to reposition them.
@@ -105,10 +106,31 @@ function ControlRow:mousepressed()
 	self.beginCapture(self.action)
 end
 
+local function drawLabelledValue(row, font, rightText)
+	love.graphics.setFont(font)
+	love.graphics.setColor(COLORS.text)
+	love.graphics.printf(
+		row.label or Localization.get("options", row.labelKey),
+		row.x + 24,
+		row.y + (row.height - font:getHeight()) / 2,
+		row.width * 0.48,
+		"left"
+	)
+	love.graphics.printf(
+		rightText,
+		row.x + row.width * 0.52,
+		row.y + (row.height - font:getHeight()) / 2,
+		row.width * 0.45 - 24,
+		"right"
+	)
+end
+
 function ControlRow:draw(font)
 	local rightText
-	if self.isCapturing(self.action) then
+	if self.isCapturing and self.isCapturing(self.action) then
 		rightText = Localization.get("options", "pressInput")
+	elseif self.valueText then
+		rightText = self.valueText()
 	else
 		local values = ControlBindings.get(self.action)
 		local formatted = {}
@@ -118,22 +140,7 @@ function ControlRow:draw(font)
 		rightText = #formatted > 0 and table.concat(formatted, "  /  ") or Localization.get("options", "noKey")
 	end
 
-	love.graphics.setFont(font)
-	love.graphics.setColor(COLORS.text)
-	love.graphics.printf(
-		Localization.get("options", self.labelKey),
-		self.x + 24,
-		self.y + (self.height - font:getHeight()) / 2,
-		self.width * 0.48,
-		"left"
-	)
-	love.graphics.printf(
-		rightText,
-		self.x + self.width * 0.52,
-		self.y + (self.height - font:getHeight()) / 2,
-		self.width * 0.45 - 24,
-		"right"
-	)
+	drawLabelledValue(self, font, rightText)
 end
 
 function Options.new(settings, opts)
@@ -150,6 +157,7 @@ function Options.new(settings, opts)
 	opts = opts or {}
 
 	self.onClose = opts.onClose
+	self.onJumpMechanicChange = opts.onJumpMechanicChange
 	self.asOverlay = opts.asOverlay == true
 
 	-- ui_navigation.areas calls state:returnToMenu() on Escape.
@@ -309,10 +317,36 @@ function Options:createControls()
 		max = 1,
 		step = 0.05,
 		width = 380,
+		height = 64,
 		onChange = function(value)
 			self.settings.musicVolume = value
 		end,
 	})
+
+	self.jumpMechanicSelector = Selector.new({
+		label = "",
+		values = JUMP_MECHANICS,
+		index = 1,
+		width = 680,
+		onChange = function(value)
+			self.settings.jumpMechanic = value
+			Settings.save(self.settings)
+
+			if self.onJumpMechanicChange then
+				self.onJumpMechanicChange(value)
+			end
+		end,
+	})
+
+	-- Controls-tab rows show the label left and the value right. The shared
+	-- Selector centres both, so give only this instance the row layout.
+	self.jumpMechanicSelector.draw = function(selector, font)
+		drawLabelledValue(
+			selector,
+			font,
+			selector.displayValue or tostring(selector:getValue())
+		)
+	end
 
 	for _, selector in ipairs({
 		self.languageSelector,
@@ -320,6 +354,7 @@ function Options:createControls()
 		self.fpsCounterSelector,
 		self.resolutionSelector,
 		self.vsyncSelector,
+		self.jumpMechanicSelector,
 	}) do
 		selector.height = self.masterSlider.height
 	end
@@ -335,6 +370,7 @@ function Options:createControls()
 		self.masterSlider,
 		self.sfxSlider,
 		self.musicSlider,
+		self.jumpMechanicSelector,
 	}) do
 		control.style = CONTROL_STYLE
 	end
@@ -360,7 +396,30 @@ function Options:createControls()
 			end,
 		})
 	end
+
+	self.controlRows[#self.controlRows + 1] = ControlRow.new({
+		action = "jumpSwitcher",
+		labelKey = "jumpSwitcher",
+		beginCapture = function(action)
+			self:startBindingCapture(action)
+		end,
+		isCapturing = function(action)
+			return self.listeningAction == action
+		end,
+		valueText = function()
+			local binding = self.settings.jumpSwitcher
+			return binding
+				and ControlBindings.format(binding)
+				or Localization.get("options", "noKey")
+		end,
+	})
 	self.listeningAction = nil
+
+	-- The selector and binding rows share one navigation/layout list.
+	self.controlWidgets = { self.jumpMechanicSelector }
+	for _, row in ipairs(self.controlRows) do
+		self.controlWidgets[#self.controlWidgets + 1] = row
+	end
 
 	-- One list per category. The navigation module moves between these;
 	-- Options only owns the widgets and what their changes mean.
@@ -381,7 +440,7 @@ function Options:createControls()
 			self.sfxSlider,
 			self.musicSlider,
 		},
-		self.controlRows,
+		self.controlWidgets,
 	}
 
 	-- Footer buttons
@@ -409,10 +468,16 @@ function Options:createControls()
 			for key, value in pairs(defaults) do
 				self.settings[key] = value
 			end
+			-- nil keys are absent from pairs(), so clear the optional switcher.
+			self.settings.jumpSwitcher = defaults.jumpSwitcher
 			-- Restore language
 			Localization.setLanguage(self.settings.language)
 			-- Update language selector display
 			self.languageSelector.displayValue = Localization.get("options", "lang")
+			-- Reset also clears any charge left by the previous mechanic.
+			if self.onJumpMechanicChange then
+				self.onJumpMechanicChange(self.settings.jumpMechanic)
+			end
 			-- Restore audio
 			love.audio.setVolume(self.settings.masterVolume)
 
@@ -456,7 +521,14 @@ function Options:finishBindingCapture(binding)
 	if not action then
 		return
 	end
-	ControlBindings.add(action, binding)
+
+	if action == "jumpSwitcher" then
+		self.settings.jumpSwitcher = binding
+		Settings.save(self.settings)
+	else
+		ControlBindings.add(action, binding)
+	end
+
 	self.listeningAction = nil
 end
 
@@ -465,11 +537,31 @@ function Options:clearBindingCapture()
 	if not action then
 		return
 	end
-	ControlBindings.clear(action)
+
+	if action == "jumpSwitcher" then
+		self.settings.jumpSwitcher = nil
+		Settings.save(self.settings)
+	else
+		ControlBindings.clear(action)
+	end
+
 	self.listeningAction = nil
 end
 
 function Options:syncControls()
+	local jumpMechanic = self.settings.jumpMechanic
+	if jumpMechanic ~= "simple" and jumpMechanic ~= "advanced" then
+		jumpMechanic = "advanced"
+		self.settings.jumpMechanic = jumpMechanic
+	end
+
+	for i, mechanic in ipairs(JUMP_MECHANICS) do
+		if mechanic == jumpMechanic then
+			self.jumpMechanicSelector.index = i
+			break
+		end
+	end
+
 	for i, language in ipairs(self.languageSelector.values) do
 		if language == self.settings.language then
 			self.languageSelector.index = i
@@ -516,11 +608,18 @@ function Options:keypressed(key)
 	end
 
 	if self.focusArea == "controls" and self.categoryIndex == #self.categories then
+		local control = UINavigation.areas.getControls(self)[self.controlIndex]
+
 		if key == "return" or key == "kpenter" or key == "enter" then
-			local row = self.controlRows[self.controlIndex]
-			if row then
-				row.beginCapture(row.action)
+			if control and control.beginCapture then
+				control.beginCapture(control.action)
+			elseif control and control.keypressed then
+				-- Other Options selectors change with Enter; keep that here.
+				control:keypressed("right")
 			end
+			return
+		elseif key == "space" then
+			-- Space is a gameplay key, not the Controls-tab activation key.
 			return
 		end
 	end
@@ -535,6 +634,12 @@ function Options:joystickpressed(joystick, button)
 end
 
 function Options:joystickaxis(joystick, axis, value)
+	-- Jump switcher keeps the requested keyboard/button convention; axes are
+	-- continuous and would toggle every frame while held.
+	if self.listeningAction == "jumpSwitcher" then
+		return
+	end
+
 	if self.listeningAction and math.abs(value) >= 0.7 then
 		self:finishBindingCapture(ControlBindings.axis(joystick, axis, value))
 	end
@@ -642,6 +747,7 @@ function Options:layout()
 		self.masterSlider,
 		self.sfxSlider,
 		self.musicSlider,
+		self.jumpMechanicSelector,
 	}
 
 	for _, control in ipairs(controls) do
@@ -689,15 +795,15 @@ function Options:layout()
 	local availableHeight = math.max(0, footerY - firstControlY - 12 * scale)
 	local rowHeight = math.max(1, math.min(
 		self.masterSlider.height,
-		(availableHeight - controlGap * (#self.controlRows - 1)) / #self.controlRows
+		(availableHeight - controlGap * (#self.controlWidgets - 1)) / #self.controlWidgets
 	))
 	local controlStep = rowHeight + controlGap
 	self.controlRowFont = Resources.font(math.max(14, math.floor(math.min(config.menu.subtitleFontSize + 4, rowHeight * 0.52))))
-	for i, row in ipairs(self.controlRows) do
-		row.width = controlWidth
-		row.height = rowHeight
-		row.x = controlX
-		row.y = firstControlY + (i - 1) * controlStep
+	for i, control in ipairs(self.controlWidgets) do
+		control.width = controlWidth
+		control.height = rowHeight
+		control.x = controlX
+		control.y = firstControlY + (i - 1) * controlStep
 	end
 end
 
@@ -741,6 +847,11 @@ function Options:frameUpdate(frameDt, mouseX, mouseY)
 	self.masterSlider.label = Localization.get("options", "masterVolume")
 	self.sfxSlider.label = Localization.get("options", "sfxVolume")
 	self.musicSlider.label = Localization.get("options", "musicVolume")
+	self.jumpMechanicSelector.label = Localization.get("options", "jumpMechanic")
+	self.jumpMechanicSelector.displayValue = Localization.get(
+		"options",
+		self.settings.jumpMechanic == "simple" and "simple" or "advanced"
+	)
 
 	self.controlTitle = Localization.get("options", "movement")
 

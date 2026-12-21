@@ -175,7 +175,10 @@ function Physics:isGroundPair(playerId, otherId)
 	end
 
 	return self.world:has(playerId, "body")
-		and self.world:has(playerId, "playerControl")
+		and (
+			self.world:has(playerId, "playerControl")
+			or self.world:has(playerId, "zombieAI")
+		)
 		and self.world:has(otherId, "body")
 		and self.world:has(otherId, "static")
 end
@@ -473,6 +476,68 @@ function Physics:setVelocity(id, x, y)
 		vel.x = x
 		vel.y = y
 	end
+end
+
+-- Primitive for simple AI: any static fixture inside an axis-aligned box.
+function Physics:hasStaticInBox(left, top, right, bottom, ignoreId)
+	local found = false
+	self.physicsWorld:queryBoundingBox(left, top, right, bottom, function(fixture)
+		local owner = fixture:getUserData()
+		if owner ~= ignoreId and self.world:exists(owner) and self.world:has(owner, "static") then
+			found = true
+		end
+	end)
+	return found
+end
+
+-- Is there ground just ahead of this entity's feet? Used to turn at ledges.
+function Physics:hasGroundAhead(id, direction, ahead, depth)
+	local data = self.world:get(id, "body")
+	local probeX = data.object:getX() + direction * (data.width / 2 + (ahead or 12))
+	local feetY = data.object:getY() + data.height / 2
+	return self:hasStaticInBox(probeX - 4, feetY + 2, probeX + 4, feetY + (depth or 20), id)
+end
+
+-- Anything solid at body height in front of an actor: walls, other zombies,
+-- or the one-way platforms. The player is ignored so zombies can chase it.
+function Physics:hasBlockerAhead(id, direction, reach, topInset, bottomInset, playerId)
+	local data = self.world:get(id, "body")
+	local x, y = data.object:getX(), data.object:getY()
+	local halfW = data.width / 2
+	local probeX = x + direction * (halfW + (reach or 12))
+	local left = direction > 0 and x + halfW - 2 or probeX - 6
+	local right = direction > 0 and probeX + 6 or x - halfW + 2
+	local top = y - data.height / 2 + (topInset or 16)
+	local bottom = y + data.height / 2 - (bottomInset or 24)
+	local blocked = false
+
+	self.physicsWorld:queryBoundingBox(left, top, right, bottom, function(fixture)
+		local owner = fixture:getUserData()
+		if
+			owner ~= id and owner ~= playerId and self.world:exists(owner)
+			and (
+				self.world:has(owner, "static")
+				or self.world:has(owner, "zombieAI")
+			)
+		then
+			blocked = true
+		end
+	end)
+
+	return blocked
+end
+
+-- Unit movement axis along the current ground surface. Flat ground is (1, 0).
+-- Deriving the tangent is a contact primitive; slope steering stays in gameplay.
+function Physics:getSurfaceAxis(id)
+	local nx, ny = self:getGroundNormal(id)
+	if nx and ny then
+		local tangentX, tangentY = -ny, nx
+		if math.abs(tangentY) > 0.05 then
+			return tangentX, tangentY, true
+		end
+	end
+	return 1, 0, false
 end
 
 function Physics:getGroundNormal(id)

@@ -41,6 +41,24 @@ function Spawn.entity(world, definitionId, placement, physics)
 	for name, value in pairs(overrides) do world:add(id, name, copy(value)) end
 
 	-- Mutable state belongs to this runtime instance, never the shared definition.
+	local health = world:get(id, "health")
+	if health then health.current = health.max end
+
+	local ai = world:get(id, "zombieAI")
+	if ai then
+		-- Stable per-placement variation: same id always gets the same speed.
+		local key = placement.id or tostring(id)
+		local seed = 17
+		for i = 1, #key do
+			seed = (seed * 131 + key:byte(i)) % 2147483647
+		end
+		for _ = 1, 2 do
+			seed = (seed * 48271) % 2147483647
+		end
+		local spread = ai.speedVariance or 0.18
+		ai.speedFactor = 1 + (((seed % 101) / 100) * 2 - 1) * spread
+	end
+
 	if world:has(id, "playerControl") then
 		world:add(id, "velocity", { x = 0, y = 0 })
 		world:add(id, "intent", {

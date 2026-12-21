@@ -28,6 +28,9 @@ function Settings.load(config)
 			gamemode = config.play.defaultMode,
 			map = config.play.defaultMap,
 		},
+
+		jumpMechanic = config.jumpMechanic,
+		jumpSwitcher = config.jumpSwitcher,
 	}
 
 	local contents = love.filesystem.read(saveFile)
@@ -42,7 +45,8 @@ function Settings.load(config)
 	for line in contents:gmatch("[^\r\n]+") do
 		-- Dotted keys keep the existing flat file format while giving the
 		-- play configuration its own [play] section in memory.
-		local key, value = line:match("^([%w%.]+)=(.+)$")
+		-- (.*) accepts intentionally empty values such as an unassigned key.
+		local key, value = line:match("^([%w%.]+)=(.*)$")
 
 		if key == "language" then
 			settings.language = value
@@ -76,6 +80,12 @@ function Settings.load(config)
 			settings.play.gamemode = value
 		elseif key == "play.map" then
 			settings.play.map = value
+		elseif key == "jumpMechanic" then
+			if value == "simple" or value == "advanced" then
+				settings.jumpMechanic = value
+			end
+		elseif key == "jumpSwitcher" then
+			settings.jumpSwitcher = value ~= "" and value or nil
 		end
 	end
 
@@ -85,9 +95,10 @@ end
 -- Write settings to disk.
 function Settings.save(settings)
 	local play = settings.play or {}
+	local jumpMechanic = settings.jumpMechanic == "simple" and "simple" or "advanced"
 
 	local contents = string.format(
-		"language=%s\nresolution=%dx%d\nfullscreen=%s\nvsync=%d\nfpsLimit=%d\nshowFPS=%s\nmenuScale=%d\nmasterVolume=%.2f\nsfxVolume=%.2f\nmusicVolume=%.2f\nplay.gamemode=%s\nplay.map=%s",
+		"language=%s\nresolution=%dx%d\nfullscreen=%s\nvsync=%d\nfpsLimit=%d\nshowFPS=%s\nmenuScale=%d\nmasterVolume=%.2f\nsfxVolume=%.2f\nmusicVolume=%.2f\nplay.gamemode=%s\nplay.map=%s\njumpMechanic=%s\njumpSwitcher=%s",
 		settings.language,
 		settings.width,
 		settings.height,
@@ -100,7 +111,9 @@ function Settings.save(settings)
 		settings.sfxVolume,
 		settings.musicVolume,
 		play.gamemode or config.play.defaultMode,
-		play.map or config.play.defaultMap
+		play.map or config.play.defaultMap,
+		jumpMechanic,
+		settings.jumpSwitcher or ""
 	)
 
 	return love.filesystem.write(saveFile, contents)
@@ -128,6 +141,9 @@ function Settings.reset(config)
 			gamemode = config.play.defaultMode,
 			map = config.play.defaultMap,
 		},
+
+		jumpMechanic = config.jumpMechanic,
+		jumpSwitcher = config.jumpSwitcher,
 	}
 
 	-- BUG FIX: this save was commented out, so Reset only changed the values
