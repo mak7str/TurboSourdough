@@ -186,8 +186,4 @@ function Bindings.format(binding)
 	return binding
 end
 
-function Bindings.actions()
-	return ACTIONS
-end
-
 return Bindings

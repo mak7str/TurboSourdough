@@ -81,8 +81,7 @@ config.play = {
 	defaultMap = "random",
 }
 
--- Jump defaults. Advanced holds for extra stamina-powered height;
--- a nil switcher means in-game switching is disabled.
+-- Default jump mechanic; a nil switcher disables in-game switching.
 config.jumpMechanic = "simple"
 config.jumpSwitcher = nil
 

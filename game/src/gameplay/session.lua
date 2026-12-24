@@ -101,10 +101,6 @@ function Session:toggleJumpMechanic()
 	return Jump.toggleMechanic(self.world, self.settings)
 end
 
-function Session:clearJumpAscent()
-	Jump.clearAscent(self.world)
-end
-
 function Session:keypressed(key)
 	self.controls:keypressed(key)
 end

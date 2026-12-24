@@ -17,20 +17,17 @@ return {
 				airDeceleration = 2200,
 				-- One shared slope tune; no per-entity copies.
 				slopes = Slopes,
-				-- Advanced: heavy initial impulse, then a brief hold assist weaker
-				-- than gravity so upward speed decays as height is gained.
+				-- Advanced hold assist; simple derives its peak from these values.
 				jumpLaunchSpeed = 1900,
-				jumpHoldAcceleration = 800,
+				jumpHoldAcceleration = 700,
 				jumpHoldTime = 0.55,
-				-- Keep half the upward speed on release/exhaustion so gravity
-				-- decelerates smoothly instead of stopping the rise abruptly.
+				-- Residual upward speed kept on release or exhaustion.
 				jumpReleaseCut = 0.5,
 				wallJumpSpeed = 460,
-				-- Keep the zero-stamina hop visible; stamina adds height above this baseline.
+				-- Jumps need jumpMinCost stamina; jumpMinSpeed is the baseline hop.
 				jumpMinSpeed = 420,
-				jumpMaxSpeed = 1450,
-				jumpMinCost = 5,
-				jumpMaxCost = 40,
+				jumpMinCost = 1,
+				jumpMaxCost = 50,
 				coyoteTime = 0.1,
 				jumpBufferTime = 0.12,
 			},

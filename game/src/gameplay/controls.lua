@@ -1,16 +1,15 @@
 -- Converts configurable keyboard/joystick bindings into gameplay commands.
+-- Key/joystick events track source state; read() samples it into commands.
 local Bindings = require("src.gameplay.control_bindings")
 local Controls = {}
 Controls.__index = Controls
 
 local DOUBLE_TAP_WINDOW = 0.28
-local ACTIONS = Bindings.actions()
 
 function Controls.new()
 	Bindings.load()
 	return setmetatable({
 		downInputs = {},
-		actionDown = {},
 		jumpPressed = false,
 		jumpReleased = false,
 		dropPressed = false,
@@ -37,36 +36,16 @@ function Controls:sourceDown(input, down)
 		self.downInputs[input] = nil
 	end
 
-	for _, action in ipairs(ACTIONS) do
-		if self:matches(action, input) then
-			local sources = self.actionDown[action]
-			if not sources then
-				sources = {}
-				self.actionDown[action] = sources
-			end
-			local wasDown = next(sources) ~= nil
-			if down then sources[input] = true else sources[input] = nil end
-			local isDown = next(sources) ~= nil
+	if not down then return end
 
-			if down and not wasDown then
-				if action == "left" or action == "right" then
-					if (self.sprintTapWindow[action] or 0) > 0 then
-						self.sprintDirection[action] = true
-						self.sprintTapWindow[action] = nil
-					else
-						self.sprintTapWindow[action] = DOUBLE_TAP_WINDOW
-					end
-				elseif action == "jumpUp" then
-					self.jumpPressed = true
-				elseif action == "jumpOff" then
-					self.dropPressed = true
-				elseif action == "posture" then
-					self.posturePressed = true
-				end
-			elseif not down and not isDown then
-				if action == "jumpUp" and not self:isActionDown(action) then
-					self.jumpReleased = true
-				end
+	-- Double-tap left/right to arm sprint; other action edges are sampled in read().
+	for _, action in ipairs({ "left", "right" }) do
+		if self:matches(action, input) then
+			if (self.sprintTapWindow[action] or 0) > 0 then
+				self.sprintDirection[action] = true
+				self.sprintTapWindow[action] = nil
+			else
+				self.sprintTapWindow[action] = DOUBLE_TAP_WINDOW
 			end
 		end
 	end
@@ -117,7 +96,6 @@ end
 
 function Controls:clear()
 	self.downInputs = {}
-	self.actionDown = {}
 	self.jumpPressed = false
 	self.jumpReleased = false
 	self.dropPressed = false
