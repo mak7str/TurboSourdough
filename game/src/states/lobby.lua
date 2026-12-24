@@ -514,26 +514,6 @@ function Lobby:draw()
 		love.graphics.setColor(1, 1, 1, 1)
 	end
 
-	if self.world:has(self.playerId, "jumpState") and self.world:has(self.playerId, "movement") then
-		local state = self.world:get(self.playerId, "jumpState")
-
-		if state.charging then
-			local movement = self.world:get(self.playerId, "movement")
-			local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
-			local ratio = math.max(0, math.min(1, (state.charge or 0) / chargeTime))
-			local barX = 22 * self.scale
-			local barY = 64 * self.scale
-			local barWidth = 120 * self.scale
-			local barHeight = 8 * self.scale
-
-			love.graphics.setColor(0.15, 0.15, 0.18, 0.8)
-			love.graphics.rectangle("fill", barX, barY, barWidth, barHeight)
-			love.graphics.setColor(0.25, 0.65, 1, 1)
-			love.graphics.rectangle("fill", barX, barY, barWidth * ratio, barHeight)
-			love.graphics.setColor(1, 1, 1, 1)
-		end
-	end
-
 	if self.status ~= "" and self.fadeTimer > 0 then
 		local alpha = math.min(1, self.fadeTimer)
 		local muted = config.ui.colors.muted

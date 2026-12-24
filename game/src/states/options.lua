@@ -474,7 +474,7 @@ function Options:createControls()
 			Localization.setLanguage(self.settings.language)
 			-- Update language selector display
 			self.languageSelector.displayValue = Localization.get("options", "lang")
-			-- Reset also clears any charge left by the previous mechanic.
+			-- Reset also clears any in-progress jump ascent.
 			if self.onJumpMechanicChange then
 				self.onJumpMechanicChange(self.settings.jumpMechanic)
 			end

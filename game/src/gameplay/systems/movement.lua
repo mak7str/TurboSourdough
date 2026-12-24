@@ -27,7 +27,7 @@ function Movement.update(world, dt, ctx)
 		local sprinting = intent.sprintHeld
 			and intent.moveX ~= 0
 			and stamina.current > 0
-			and jumpState.charging ~= true
+			and jumpState.ascending ~= true
 		local sprint = sprinting and (movement.sprintMultiplier or 2) or 1
 		local speedMultiplier = posture.current == "lay" and posture.laySpeedMultiplier
 			or posture.current == "duck" and posture.duckSpeedMultiplier or 1

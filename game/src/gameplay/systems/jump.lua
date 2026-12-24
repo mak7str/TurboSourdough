@@ -1,9 +1,10 @@
 -- game/src/gameplay/systems/jump.lua
 -- One jump system with two selectable paths:
---   simple   - press/hold launches at full charge and repeats after landing
---   advanced - hold to charge, release to launch, full charge launches itself
--- Both paths use the same launch(), stamina cost, wall/coyote/buffer rules.
--- Wall jumps scale with the jump's stamina cost ratio and need jumpMinCost.
+--   simple   - instant full jump, repeatable while held after landing
+--   advanced - press for a heavy upward impulse; holding softens gravity so
+--              the rise continues while upward speed decays with height;
+--              releasing or running out of stamina cuts the rise and falls.
+-- Both paths share the coyote/buffer/wall/collision rules and stamina tuning.
 local Jump = {}
 
 local function clamp01(value)
@@ -16,31 +17,37 @@ local function clamp01(value)
 	return value
 end
 
+local function costBounds(movement)
+	local minCost = math.max(0, movement.jumpMinCost or 5)
+	return minCost, math.max(minCost, movement.jumpMaxCost or minCost)
+end
+
 local function clearJumpState(state)
-	state.charging = false
-	state.charge = 0
+	state.ascending = false
+	state.ascendTime = 0
 	state.pressBuffer = 0
 	state.wallJump = false
 	state.wallNormalX = nil
 end
 
-local function launch(id, state, movement, stamina, vel, ctx, chargeRatio)
-	-- The minimum-charge guard belongs to the advanced release path. Simple
-	-- passes an explicit full ratio and is never blocked by this check.
-	local explicitRatio = chargeRatio ~= nil
-	local ratio = clamp01(explicitRatio and chargeRatio or 0)
-	if not explicitRatio then
-		local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
-		ratio = clamp01((state.charge or 0) / chargeTime)
+local function stopAscent(id, state, movement, vel, ctx, cutUpward)
+	state.ascending = false
+	state.ascendTime = 0
+	state.wallJump = false
+	state.wallNormalX = nil
 
-		if (state.charge or 0) < (movement.jumpMinCharge or 0) then
-			clearJumpState(state)
-			return
-		end
+	if cutUpward and vel.y < 0 then
+		-- Damp rather than zero: residual upward speed bleeds off under full
+		-- gravity for a natural, smooth turn into the fall.
+		local keep = clamp01(movement.jumpReleaseCut or 0.5)
+		vel.y = vel.y * keep
+		ctx.physics:setVelocity(id, vel.x, vel.y)
 	end
+end
 
-	local minCost = math.max(0, movement.jumpMinCost or 5)
-	local maxCost = math.max(minCost, movement.jumpMaxCost or minCost)
+-- Simple (instant) path: full launch cost buys full jump speed immediately.
+local function launch(id, state, movement, stamina, vel, ctx)
+	local minCost, maxCost = costBounds(movement)
 
 	-- A wall jump needs the minimum stamina cost before any launch or spend.
 	if state.wallJump and math.max(0, stamina.current) < minCost then
@@ -48,8 +55,7 @@ local function launch(id, state, movement, stamina, vel, ctx, chargeRatio)
 		return
 	end
 
-	local requestedCost = minCost + ratio * (maxCost - minCost)
-	local spent = math.min(math.max(0, stamina.current), requestedCost)
+	local spent = math.min(math.max(0, stamina.current), maxCost)
 
 	-- Spending less than jumpMinCost still yields the baseline hop, so
 	-- jumpMinSpeed stays reachable even with depleted stamina.
@@ -82,14 +88,14 @@ local function normalise(mechanic)
 	return mechanic == "simple" and "simple" or "advanced"
 end
 
--- Shared charge cleanup for UI changes and in-game switching. No separate
+-- Shared ascent cleanup for UI changes and in-game switching. No separate
 -- mechanic flag is stored; callers mutate settings.jumpMechanic directly.
-function Jump.clearCharging(world)
+function Jump.clearAscent(world)
 	if not world then return end
 
 	for id in world:query({ "jumpState" }) do
 		local state = world:get(id, "jumpState")
-		if state.charging then clearJumpState(state) end
+		if state.ascending then clearJumpState(state) end
 	end
 end
 
@@ -100,7 +106,7 @@ function Jump.setMechanic(world, settings, mechanic)
 		settings.jumpMechanic = mechanic
 	end
 
-	Jump.clearCharging(world)
+	Jump.clearAscent(world)
 	return mechanic
 end
 
@@ -112,33 +118,96 @@ function Jump.toggleMechanic(world, settings)
 	return Jump.setMechanic(world, settings, current == "simple" and "advanced" or "simple")
 end
 
-local function startCharge(state, useWallJump, wallNormalX)
-	state.charging = true
-	state.charge = 0
+-- Advanced launch: heavy upward impulse paid for by the minimum stamina cost.
+local function startJump(id, state, movement, stamina, vel, ctx, useWallJump, wallNormalX)
+	local minCost = select(1, costBounds(movement))
+	local launchSpeed = movement.jumpLaunchSpeed or movement.jumpMinSpeed or 0
+	local canAfford = math.max(0, stamina.current) >= minCost
+
+	-- A wall jump needs the minimum stamina cost before any launch or spend.
+	if useWallJump and not canAfford then
+		clearJumpState(state)
+		return
+	end
+
+	-- Depleted ground stamina still gives the smaller zero-stamina hop.
+	local launch = canAfford and launchSpeed or (movement.jumpMinSpeed or 0)
+	local spent = canAfford and minCost or math.min(math.max(0, stamina.current), minCost)
+	stamina.current = math.max(0, stamina.current - spent)
+	stamina.regenTimer = stamina.delay
+
+	state.jumpConsumed = true
+	state.leftGroundAfterJump = false
+	state.coyote = 0
 	state.pressBuffer = 0
 	state.wallJump = useWallJump
 	state.wallNormalX = useWallJump and wallNormalX or nil
-end
 
-local function advanceCharge(
-	id, state, movement, stamina, vel, ctx, intent, dt,
-	surfaceGrounded, coyote, mayWallJump
-)
-	local chargeHeld = surfaceGrounded or (coyote or 0) > 0 or mayWallJump
+	vel.y = -launch
+	if useWallJump and wallNormalX then
+		vel.x = wallNormalX * (movement.wallJumpSpeed or 460)
+		state.wallJumpUsed = true
+	end
+	ctx.physics:setVelocity(id, vel.x, vel.y)
 
-	if intent.jumpHeld and chargeHeld then
-		local chargeTime = math.max(0.0001, movement.jumpChargeTime or 0.4)
-		state.charge = math.min(chargeTime, (state.charge or 0) + dt)
-		if state.charge >= chargeTime then
-			-- Holding jump reaches full charge and launches automatically.
-			launch(id, state, movement, stamina, vel, ctx)
-		end
-	elseif intent.jumpReleased then
-		launch(id, state, movement, stamina, vel, ctx)
+	-- With no stamina left there is no hold assist, just the ballistic hop.
+	if stamina.current > 0 then
+		state.ascending = true
+		state.ascendTime = 0
 	else
-		-- Lost ground, coyote time, and wall contact before launch.
 		clearJumpState(state)
 	end
+end
+
+-- Gravity stays in charge of the arc: the hold assist is always weaker than
+-- gravity, so upward speed decays as height grows. Stamina is spent in
+-- proportion to height gained; release or exhaustion cuts the rise.
+local function advanceAscent(id, state, movement, stamina, vel, ctx, intent, dt, surfaceGrounded)
+	if not intent.jumpHeld or intent.jumpReleased then
+		stopAscent(id, state, movement, vel, ctx, true)
+		return
+	end
+
+	local holdTime = math.max(0.0001, movement.jumpHoldTime or 0.55)
+	if (state.ascendTime or 0) >= holdTime then
+		-- Maximum hold reached; let the remaining arc finish naturally.
+		stopAscent(id, state, movement, vel, ctx, false)
+		return
+	end
+
+	-- A landed contact ends this jump's hold assist so a held button can restart.
+	if surfaceGrounded and (state.ascendTime or 0) > 0.05 then
+		stopAscent(id, state, movement, vel, ctx, false)
+		return
+	end
+
+	local minCost, maxCost = costBounds(movement)
+	local liftBudget = maxCost - minCost
+	local launchSpeed = movement.jumpLaunchSpeed or movement.jumpMinSpeed or 0
+	local gravity = math.max(0, ctx.physics:getGravityY(id) or 0)
+	-- Always leave most of gravity in control, even on low-gravity levels.
+	local holdAccel = math.min(movement.jumpHoldAcceleration or 600, gravity * 0.75)
+	local netDecel = math.max(0.0001, gravity - holdAccel)
+	local apexTime = math.min(holdTime, launchSpeed / netDecel)
+	local expectedHeight = launchSpeed * apexTime - 0.5 * netDecel * apexTime * apexTime
+	local costPerHeight = liftBudget / math.max(1, expectedHeight)
+
+	local gainedHeight = math.max(0, -vel.y) * dt
+	local cost = gainedHeight * costPerHeight
+	if math.max(0, stamina.current) < cost then
+		-- Stamina ran out before max height: stop gaining height and fall.
+		stamina.current = 0
+		stamina.regenTimer = stamina.delay
+		stopAscent(id, state, movement, vel, ctx, true)
+		return
+	end
+
+	stamina.current = stamina.current - cost
+	stamina.regenTimer = stamina.delay
+	state.ascendTime = (state.ascendTime or 0) + dt
+
+	local mass = ctx.physics:getMass(id)
+	ctx.physics:applyForce(id, 0, -mass * holdAccel)
 end
 
 function Jump.update(world, dt, ctx)
@@ -210,7 +279,7 @@ function Jump.update(world, dt, ctx)
 			state.pressBuffer = math.max(0, (state.pressBuffer or 0) - dt)
 		end
 
-		-- Postures and collider transitions cannot buffer or charge jumps.
+		-- Postures and collider transitions cannot buffer or launch jumps.
 		if not postureReady then
 			clearJumpState(state)
 			state.coyote = 0
@@ -226,7 +295,7 @@ function Jump.update(world, dt, ctx)
 
 		if mechanic == "simple" then
 			-- Instant full jump. Holding repeats it after each landing; there is
-			-- no charge phase and no double-tap gesture.
+			-- no hold-to-lift phase and no double-tap gesture.
 			local requested = intent.jumpPressed
 				or intent.jumpHeld
 				or (state.pressBuffer or 0) > 0
@@ -234,18 +303,19 @@ function Jump.update(world, dt, ctx)
 			if requested and canJump then
 				state.wallJump = useWallJump
 				state.wallNormalX = useWallJump and wallNormalX or nil
-				launch(id, state, movement, stamina, vel, ctx, 1)
+				launch(id, state, movement, stamina, vel, ctx)
 			end
 		elseif mechanic == "advanced" then
-			local jumpRequested = intent.jumpHeld or (state.pressBuffer or 0) > 0
-			if not state.charging and jumpRequested and canJump then
-				startCharge(state, useWallJump, wallNormalX)
+			if not state.ascending then
+				local jumpRequested = intent.jumpHeld or (state.pressBuffer or 0) > 0
+				if jumpRequested and canJump then
+					startJump(id, state, movement, stamina, vel, ctx, useWallJump, wallNormalX)
+				end
 			end
 
-			if state.charging then
-				advanceCharge(
-					id, state, movement, stamina, vel, ctx, intent, dt,
-					surfaceGrounded, state.coyote, mayWallJump
+			if state.ascending then
+				advanceAscent(
+					id, state, movement, stamina, vel, ctx, intent, dt, surfaceGrounded
 				)
 			end
 		end

@@ -81,7 +81,7 @@ config.play = {
 	defaultMap = "random",
 }
 
--- Jump defaults. Advanced keeps the existing hold-to-charge mechanic;
+-- Jump defaults. Advanced holds for extra stamina-powered height;
 -- a nil switcher means in-game switching is disabled.
 config.jumpMechanic = "simple"
 config.jumpSwitcher = nil

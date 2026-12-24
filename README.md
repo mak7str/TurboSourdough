@@ -16,8 +16,8 @@ Targets modern x86_64 (glibc) Linux with a desktop/GPU and audio stack.
 
 ## Versioning
 
-`game/version.lua` holds the menu version as `"count-yy"` (push count, year).
-Enable the repo hook once after clone to auto-bump it before each push:
+`game/version.lua` holds the menu version as `"count-yy"` (commit count, year).
+Enable the repo hook once after clone to auto-bump it on each commit:
 
 ```bash
 git config core.hooksPath .githooks

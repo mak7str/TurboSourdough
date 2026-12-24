@@ -17,10 +17,10 @@ function Stamina.update(world, dt)
 			and intent.sprintHeld
 			and intent.moveX ~= 0
 			and stamina.current > 0
-			and state.charging ~= true
+			and state.ascending ~= true
 
-		if state.charging then
-			-- Charging is an active action and does not regenerate stamina.
+		if state.ascending then
+			-- An active jump ascent does not regenerate stamina.
 			stamina.regenTimer = stamina.delay
 		elseif sprinting then
 			local drain = stamina.sprintBaseDrain

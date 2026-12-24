@@ -6,7 +6,7 @@ return {
 	zombieEntity = "entity.zombie.base",
 	-- World physics are level-wide and independent of entity tuning.
 	pixelsPerMeter = 64,
-	levelGravity = 2200,
+	levelGravity = 4200,
 	freeFallSpeed = 10000,
 	oneWayMargin = 8,
 

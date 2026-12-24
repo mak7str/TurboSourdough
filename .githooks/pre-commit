@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# Version is "<commit count>-<year>"; the new commit itself is included.
+COUNT=$(($(git rev-list --count HEAD 2>/dev/null || echo 0) + 1))
+YY=$(date +%y)
+VERSION="${COUNT}-${YY}"
+VERSION_FILE="game/version.lua"
+
+if [ -f "$VERSION_FILE" ] && [ "$(cat "$VERSION_FILE")" = "return \"${VERSION}\"" ]; then
+	exit 0
+fi
+
+printf 'return "%s"\n' "$VERSION" > "$VERSION_FILE"
+git add -- "$VERSION_FILE"
+echo "Version bumped to ${VERSION}"
