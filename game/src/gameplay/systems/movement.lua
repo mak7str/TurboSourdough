@@ -26,6 +26,7 @@ function Movement.update(world, dt, ctx)
 
 		local sprinting = intent.sprintHeld
 			and intent.moveX ~= 0
+			and not stamina.sprintExhausted
 			and stamina.current > 0
 			and jumpState.ascending ~= true
 		local sprint = sprinting and (movement.sprintMultiplier or 2) or 1

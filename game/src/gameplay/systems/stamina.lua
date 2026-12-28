@@ -10,12 +10,18 @@ function Stamina.update(world, dt)
 		local posture = world:get(id, "posture")
 		local velocity = world:get(id, "velocity")
 
+		-- Exhaustion latches until the sprint input is released.
+		if not intent.sprintHeld then
+			stamina.sprintExhausted = false
+		end
+
 		local speedSquared = velocity.x * velocity.x + velocity.y * velocity.y
 		local stationary = math.abs(intent.moveX or 0) < 0.001
 		local moving = speedSquared > MOVING_SPEED_THRESHOLD * MOVING_SPEED_THRESHOLD
 		local sprinting = moving
 			and intent.sprintHeld
 			and intent.moveX ~= 0
+			and not stamina.sprintExhausted
 			and stamina.current > 0
 			and state.ascending ~= true
 
@@ -31,6 +37,9 @@ function Stamina.update(world, dt)
 
 			stamina.current = math.max(0, stamina.current - drain * postureMultiplier * dt)
 			stamina.regenTimer = stamina.delay
+			if stamina.current <= 0 then
+				stamina.sprintExhausted = true
+			end
 		elseif (stamina.regenTimer or 0) > 0 then
 			stamina.regenTimer = math.max(0, stamina.regenTimer - dt)
 		else

@@ -67,15 +67,20 @@ function Spawn.entity(world, definitionId, placement, physics)
 		})
 		world:add(id, "jumpState", {})
 		local stamina = world:get(id, "stamina")
-		if stamina then stamina.current = stamina.max end
-		local posture = world:get(id, "posture")
-		if posture then
-			posture.current = "stand"
-			posture.targetHeight = posture.standHeight
-			posture.currentHeight = posture.standHeight
-			posture.visualHeight = posture.standHeight
-			posture.layTimer = 0
+		if stamina then
+			stamina.current = stamina.max
+			stamina.sprintExhausted = false
 		end
+	end
+
+	local posture = world:get(id, "posture")
+	if posture then
+		posture.current = "stand"
+		posture.targetHeight = posture.standHeight
+		posture.currentHeight = posture.standHeight
+		posture.visualHeight = posture.standHeight
+		posture.layTimer = 0
+		posture.pendingStand = false
 	end
 
 	if physics then

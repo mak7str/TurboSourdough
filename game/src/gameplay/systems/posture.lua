@@ -1,4 +1,5 @@
--- Changes player collider height and applies posture-specific gameplay rules.
+-- Changes collider height and applies posture-specific gameplay rules.
+-- Driven by player keys or by AI posture requests through intent.postureRequest.
 local Posture = {}
 
 local heights = {
@@ -27,12 +28,17 @@ local function setPosture(world, id, posture, physics)
 end
 
 function Posture.update(world, dt, ctx)
-	for id in world:query({ "playerControl", "posture", "size", "body", "intent" }) do
+	for id in world:query({ "posture", "size", "body", "intent" }) do
 		local data = world:get(id, "posture")
 		local intent = world:get(id, "intent")
 		local wasPosture = data.current
 
-		if intent.standPressed and data.current ~= "stand" then
+		-- AI/controller-driven target posture (e.g. zombie crawl or lay).
+		if intent.postureRequest then
+			if intent.postureRequest ~= data.current then
+				setPosture(world, id, intent.postureRequest, ctx.physics)
+			end
+		elseif intent.standPressed and data.current ~= "stand" then
 			setPosture(world, id, "stand", ctx.physics)
 		elseif intent.posturePressed then
 			if data.current == "stand" then
@@ -76,7 +82,9 @@ function Posture.update(world, dt, ctx)
 			or math.abs(targetHeight - size.height) > 0.01
 
 		-- Jump keys stand the player first; do not turn that same press into a jump.
-		if data.current ~= "stand" or (intent.standPressed and wasPosture ~= "stand") then
+		if world:has(id, "playerControl")
+			and (data.current ~= "stand" or (intent.standPressed and wasPosture ~= "stand"))
+		then
 			intent.jumpPressed = false
 			intent.jumpHeld = false
 			intent.jumpReleased = false

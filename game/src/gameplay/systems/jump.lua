@@ -54,7 +54,7 @@ local function maxAdvancedHeight(movement, gravity)
 end
 
 -- Simple launch: cost buys height above the jumpMinSpeed baseline.
-local function launch(id, state, movement, stamina, vel, ctx)
+local function launch(id, state, movement, stamina, vel, ctx, wallFixture)
 	local minCost, maxCost = costBounds(movement)
 	local spent = math.min(stamina.current, maxCost)
 	local costRatio = clamp01(maxCost > minCost and (spent - minCost) / (maxCost - minCost) or 0)
@@ -79,6 +79,7 @@ local function launch(id, state, movement, stamina, vel, ctx)
 			vel.x = state.wallNormalX * (movement.wallJumpSpeed or 460) * costRatio
 		end
 		state.wallJumpUsed = true
+		state.lastWallFixture = wallFixture
 	end
 
 	ctx.physics:setVelocity(id, vel.x, vel.y)
@@ -115,7 +116,7 @@ function Jump.toggleMechanic(world, settings)
 end
 
 -- Advanced launch: heavy impulse paid for by jumpMinCost.
-local function startJump(id, state, movement, stamina, vel, ctx, useWallJump, wallNormalX)
+local function startJump(id, state, movement, stamina, vel, ctx, useWallJump, wallNormalX, wallFixture)
 	local minCost = select(1, costBounds(movement))
 	stamina.current = stamina.current - minCost
 	stamina.regenTimer = stamina.delay
@@ -131,6 +132,7 @@ local function startJump(id, state, movement, stamina, vel, ctx, useWallJump, wa
 	if useWallJump and wallNormalX then
 		vel.x = wallNormalX * (movement.wallJumpSpeed or 460)
 		state.wallJumpUsed = true
+		state.lastWallFixture = wallFixture
 	end
 	ctx.physics:setVelocity(id, vel.x, vel.y)
 
@@ -202,10 +204,10 @@ function Jump.update(world, dt, ctx)
 			and math.abs((posture.currentHeight or posture.standHeight) - posture.standHeight) < 0.01
 
 		local surfaceGrounded = ctx.physics:isSurfaceGrounded(id)
-		local touching = ctx.physics:isGrounded(id)
+		local wallNormalX, wallFixture = ctx.physics:getWallContact(id)
 
 		-- One wall jump per wall touch, re-armed after a brief detach.
-		if touching then
+		if wallNormalX then
 			state.wallJumpDetachTime = 0
 		else
 			state.wallJumpDetachTime = (state.wallJumpDetachTime or 0) + dt
@@ -222,6 +224,7 @@ function Jump.update(world, dt, ctx)
 				state.jumpConsumed = false
 				state.leftGroundAfterJump = false
 				state.wallJumpUsed = false
+				state.lastWallFixture = nil
 			end
 		else
 			state.leftGroundAfterJump = false
@@ -247,8 +250,11 @@ function Jump.update(world, dt, ctx)
 		end
 
 		local minCost = select(1, costBounds(movement))
-		local wallNormalX = touching and ctx.physics:getWallNormalX(id) or nil
-		local mayWallJump = wallNormalX ~= nil and state.wallJumpUsed ~= true
+		-- A wall jump blocks further jumps off that same wall until landing;
+		-- another wall can be jumped from while holding jump for parkour.
+		local mayWallJump = wallNormalX ~= nil
+			and wallFixture ~= state.lastWallFixture
+			and state.wallJumpUsed ~= true
 		local canGroundJump = state.jumpConsumed ~= true
 			and (surfaceGrounded or (state.coyote or 0) > 0)
 		local canJump = postureReady and stamina.current >= minCost
@@ -265,13 +271,13 @@ function Jump.update(world, dt, ctx)
 			if requested and canJump then
 				state.wallJump = useWallJump
 				state.wallNormalX = useWallJump and wallNormalX or nil
-				launch(id, state, movement, stamina, vel, ctx)
+				launch(id, state, movement, stamina, vel, ctx, wallFixture)
 			end
 		elseif mechanic == "advanced" then
 			if not state.ascending then
 				local jumpRequested = intent.jumpHeld or (state.pressBuffer or 0) > 0
 				if jumpRequested and canJump then
-					startJump(id, state, movement, stamina, vel, ctx, useWallJump, wallNormalX)
+					startJump(id, state, movement, stamina, vel, ctx, useWallJump, wallNormalX, wallFixture)
 				end
 			end
 

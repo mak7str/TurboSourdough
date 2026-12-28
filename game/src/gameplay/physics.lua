@@ -479,15 +479,31 @@ function Physics:setVelocity(id, x, y)
 end
 
 -- Primitive for simple AI: any static fixture inside an axis-aligned box.
-function Physics:hasStaticInBox(left, top, right, bottom, ignoreId)
+-- One-way AABB platforms can be ignored because nothing blocks from below.
+function Physics:hasStaticInBox(left, top, right, bottom, ignoreId, ignoreOneWay)
 	local found = false
 	self.physicsWorld:queryBoundingBox(left, top, right, bottom, function(fixture)
 		local owner = fixture:getUserData()
 		if owner ~= ignoreId and self.world:exists(owner) and self.world:has(owner, "static") then
-			found = true
+			if not ignoreOneWay or not self.world:get(owner, "body").oneWay then
+				found = true
+			end
 		end
 	end)
 	return found
+end
+
+-- Does a solid ceiling just ahead block a collider of `height` standing on the
+-- ground? Used to decide whether ducking/laying can actually get past a wall.
+function Physics:hasHeadroomAhead(id, direction, reach, height)
+	local data = self.world:get(id, "body")
+	local x, y = data.object:getX(), data.object:getY()
+	local feetY = y + data.height / 2
+	local halfW = data.width / 2
+	local front = x + direction * (halfW + (reach or 12))
+	local left = math.min(x + direction * (halfW - 2), front + direction * 6)
+	local right = math.max(x + direction * (halfW - 2), front + direction * 6)
+	return self:hasStaticInBox(left, feetY - height, right, feetY - 2, id, true)
 end
 
 -- Is there ground just ahead of this entity's feet? Used to turn at ledges.
@@ -585,13 +601,13 @@ function Physics:getTouchNormal(id)
 	return nx / length, ny / length
 end
 
--- Return the horizontal outward normal of a side contact. Keeping this
--- separate from the average contact normal lets wall jumps work at corners
--- where floor and wall contacts coexist.
-function Physics:getWallNormalX(id)
+-- Return the horizontal outward normal and fixture of a side contact. Keeping
+-- this separate from the average contact normal lets wall jumps work at corners
+-- where floor and wall contacts coexist; the fixture identifies the wall.
+function Physics:getWallContact(id)
 	local data = self.world:get(id, "body")
-	local wallNormalX
-	for _, normal in pairs(data.touchFixtures or {}) do
+	local wallNormalX, wallFixture
+	for fixture, normal in pairs(data.touchFixtures or {}) do
 		-- Sloped floors have a horizontal normal component too. Only treat a
 		-- near-horizontal contact normal as a wall so ramps keep vertical jumps.
 		if math.abs(normal.x) >= 0.9
@@ -599,10 +615,15 @@ function Physics:getWallNormalX(id)
 			and (not wallNormalX or math.abs(normal.x) > math.abs(wallNormalX))
 		then
 			wallNormalX = normal.x
+			wallFixture = fixture
 		end
 	end
 	if not wallNormalX then return nil end
-	return wallNormalX > 0 and 1 or -1
+	return wallNormalX > 0 and 1 or -1, wallFixture
+end
+
+function Physics:getWallNormalX(id)
+	return select(1, self:getWallContact(id))
 end
 
 function Physics:applyForce(id, x, y)
@@ -636,6 +657,20 @@ end
 function Physics:isSurfaceGrounded(id)
 	local data = self.world:get(id, "body")
 	return data.grounded == true
+end
+
+-- Is the entity standing on a one-way (AABB) platform?
+function Physics:onOneWayGround(id)
+	local data = self.world:get(id, "body")
+	for fixture in pairs(data.groundFixtures or {}) do
+		local platformId = fixture:getUserData()
+		if type(platformId) == "number" and self.world:has(platformId, "body") then
+			if self.world:get(platformId, "body").oneWay then
+				return true
+			end
+		end
+	end
+	return false
 end
 
 function Physics:setGravityScale(id, scale)
