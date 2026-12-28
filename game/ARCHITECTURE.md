@@ -1,46 +1,122 @@
-# Gameplay architecture
+Architecture
 
-## Areas and responsibilities
+1. Project Structure
 
-- `data/` contains level definitions, entity presets, and configuration values.
-- `src/ecs/` contains generic entity/component storage, queries, and ordered
-  system execution. It does not import LÖVE, gameplay, data, states, or UI.
-- `src/core/` contains shared infrastructure such as state management,
-  resources, camera, timing, localization, and UI navigation. It does not own
-  game-specific movement or collision rules.
-- `src/gameplay/` contains game-specific data interpretation, controls,
-  physics integration, and systems. Systems receive the ECS world and a
-  context; they do not depend on Lobby or UI modules.
-- `src/states/` coordinates game flow and presentation. A state may compose a
-  gameplay session, translate input, and display ECS data, but gameplay rules
-  belong in gameplay systems.
-- `src/ui/` contains reusable interface elements. UI communicates through
-  callbacks and does not access the ECS world or physics bodies directly.
+The project is organized into four main areas:
 
-The allowed composition direction is `states -> gameplay -> ecs`, with
-`gameplay` allowed to consume `data` and shared `core` helpers. ECS stays
-generic. Data files remain values and do not require runtime modules.
+- Data — definitions and configuration values.
+- ECS — generic entity and component management.
+- Core — shared infrastructure and services.
+- Gameplay — game-specific logic and systems.
 
-## Fixed-step systems
+Supporting layers:
 
-`src/ecs/system_runner.lua` executes registered update callbacks in
-registration order. The order is deliberately explicit. Gameplay registers its
-pipeline in `src/gameplay/session.lua`; Lobby decides whether gameplay input is
-active and calls the session once per fixed step.
+- States — game flow, input translation and presentation.
+- UI — reusable interface components.
 
-The session also coordinates teardown: destroy the Box2D body before destroying
-its ECS entity. Call entity teardown outside the physics step.
+2. Responsibilities
 
-System callbacks use `(world, dt, context)`. The runner does not infer order,
-cache query results, or manage events. Add those only when gameplay needs them.
+Area| Responsibility
+"data/"| Entity presets, level definitions, configuration values and other static data.
+"src/ecs/"| Entity identity, component storage, queries and ordered system execution.
+"src/core/"| Shared services: timing, resources, localization, settings, persistence, state management, camera and UI navigation.
+"src/gameplay/"| Gameplay rules, controls, physics integration and gameplay systems.
+"src/states/"| Game flow, session composition, input handling and presentation.
+"src/ui/"| Reusable UI components and navigation interfaces.
 
-## ECS smoke check
+3. Dependency Direction
 
-From the `game/` directory, run:
+Dependencies should follow this direction:
 
-```sh
-lua tests/ecs_smoke.lua
-```
+"States → Gameplay → ECS"
 
-The smoke check covers entity identity, component storage and removal,
-component-combination queries, entity destruction, and ordered system updates.
+Additional rules:
+
+- Gameplay may use Data and shared Core services.
+- States may use Core and UI.
+- UI must not directly access ECS worlds or physics bodies.
+- ECS must remain independent of gameplay, Core, UI, States and LÖVE-specific logic.
+- Data contains definitions and values, not runtime logic.
+
+Avoid circular dependencies.
+
+4. ECS
+
+ECS provides generic infrastructure:
+
+- Entities are identified by IDs.
+- Components store entity data.
+- Queries retrieve entities by component composition.
+- Systems operate on ECS data.
+- The system runner executes registered systems in order.
+
+ECS does not decide gameplay rules or system order.
+
+Gameplay owns system registration and execution order.
+
+5. Gameplay Pipeline
+
+"src/gameplay/session.lua" coordinates a gameplay session.
+
+- Registers gameplay systems.
+- Defines their execution order.
+- Passes the ECS world, timestep and shared context to systems.
+- Coordinates session creation and teardown.
+
+System interface:
+
+"(world, dt, context)"
+
+Gameplay systems should not depend on Lobby or UI implementation.
+
+6. Timing and Physics
+
+- Gameplay simulation uses a fixed timestep.
+- Rendering may interpolate between simulation states.
+- Physics operations must respect the physics world's update lifecycle.
+- Physics bodies must be destroyed before their associated ECS entities.
+- Entity teardown must not perform unsafe physics operations during a physics step.
+
+7. Core Services
+
+"src/core/" contains shared infrastructure used across the project.
+
+Examples:
+
+- Settings and persistence — saving and loading application and game data.
+- Localization — language-dependent text and resources.
+- Resources — loading and managing assets.
+- Clock — simulation timing.
+- State manager — application state transitions.
+- Camera and UI navigation — shared presentation infrastructure.
+
+Use existing services instead of implementing duplicate infrastructure inside individual features.
+
+Feature-specific behaviour belongs in its corresponding TASK document.
+
+8. Input and Presentation
+
+- States translate application input into gameplay or UI actions.
+- Gameplay systems process gameplay behaviour.
+- UI handles interaction and presentation.
+- Rendering reads game data but should not own gameplay rules.
+
+Keep input, simulation and presentation responsibilities separate.
+
+9. Development Rules
+
+- Prefer data-driven design over hardcoded feature-specific values.
+- Keep responsibilities clearly separated.
+- Avoid unnecessary abstractions and dependencies.
+- Reuse existing systems where appropriate.
+- Consider performance when designing frequently executed systems.
+- Preserve existing behaviour unless a change is explicitly required.
+- Do not move responsibilities between architectural areas without a clear reason.
+
+10. Documentation
+
+- "ARCHITECTURE.md" defines project-wide structure and boundaries.
+- "AIguidelines/TASK_*.md" defines individual feature requirements and implementation constraints.
+- Source code contains the actual implementation.
+
+When documentation and implementation disagree, identify the conflict before making changes.
