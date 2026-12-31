@@ -93,22 +93,59 @@ function ZombieAI.update(world, dt, ctx)
 	local graph = ctx.zombieNav and ctx.zombieNav.graph
 	-- Snapshot the flock before steering so each zombie sees the same neighbor
 	-- positions during this tick (the physics step runs after this system).
-	local neighbors = {}
+	local neighbors, grid = {}, {}
+	local cellSize, searchRadius = 256, 200
 	for otherId in world:query({ "zombieAI", "body", "position", "size" }) do
 		local otherBody = world:get(otherId, "body")
+		local otherAI = world:get(otherId, "zombieAI")
+		searchRadius = math.max(searchRadius, otherAI.alertRadius or 300)
 		local ox, oy = centre(world, otherId)
-		neighbors[#neighbors + 1] = {
+		local other = {
 			id = otherId, x = ox, y = oy,
 			halfWidth = otherBody.width / 2,
 			halfHeight = otherBody.height / 2,
 		}
+		neighbors[#neighbors + 1] = other
+		local gx, gy = math.floor(ox / cellSize), math.floor(oy / cellSize)
+		local key = gx .. ":" .. gy
+		local bucket = grid[key]
+		if not bucket then bucket = {}; grid[key] = bucket end
+		bucket[#bucket + 1] = other
+	end
+	local function nearbyAt(x, y, radius)
+		local result = {}
+		local minX, maxX = math.floor((x - radius) / cellSize), math.floor((x + radius) / cellSize)
+		local minY, maxY = math.floor((y - radius) / cellSize), math.floor((y + radius) / cellSize)
+		for gx = minX, maxX do
+			for gy = minY, maxY do
+				local bucket = grid[gx .. ":" .. gy]
+				if bucket then
+					for _, other in ipairs(bucket) do result[#result + 1] = other end
+				end
+			end
+		end
+		return result
+	end
+	local nearby = {}
+	for _, other in ipairs(neighbors) do
+		nearby[other.id] = nearbyAt(other.x, other.y, searchRadius)
 	end
 	local propagatedAlert, visionResults = {}, {}
 	if hasPlayer then
 		local queue = {}
 		for _, other in ipairs(neighbors) do
 			local otherAI = world:get(other.id, "zombieAI")
-			local vision = Vision.check(physics, world, other.id, playerId, otherAI)
+			local vision
+			if not otherAI.alert then
+				otherAI.visionCheckTimer = (otherAI.visionCheckTimer or 0) - dt
+				if not otherAI.cachedVision or otherAI.visionCheckTimer <= 0 then
+					otherAI.cachedVision = Vision.check(physics, world, other.id, playerId, otherAI)
+					otherAI.visionCheckTimer = 0.1
+				end
+				vision = otherAI.cachedVision
+			else
+				vision = { detected = false }
+			end
 			visionResults[other.id] = vision
 			local dx, dy = playerX - other.x, playerY - other.y
 			if vision.detected or (otherAI.alert
@@ -125,7 +162,7 @@ function ZombieAI.update(world, dt, ctx)
 			cursor = cursor + 1
 			local sourceAI = world:get(source.id, "zombieAI")
 			local radius = sourceAI.alertRadius or 300
-			for _, other in ipairs(neighbors) do
+			for _, other in ipairs(nearby[source.id]) do
 				if not propagatedAlert[other.id] then
 					local dx, dy = other.x - source.x, other.y - source.y
 					if dx * dx + dy * dy <= radius * radius then
@@ -180,6 +217,7 @@ function ZombieAI.update(world, dt, ctx)
 				direction = dx >= 0 and 1 or -1
 			end
 		end
+		local playerAbove = chasing and dy < -60
 		ai.alert = chasing
 		ai.chasing = chasing
 		if not chasing then
@@ -223,6 +261,41 @@ function ZombieAI.update(world, dt, ctx)
 				if conn.kind ~= "drop" then
 					direction = conn.targetX >= x and 1 or -1
 				end
+			end
+		end
+
+		-- A missing route or a climb beyond the configured jump height is an
+		-- unreachable pursuit. Give route refreshes time to find an alternative,
+		-- then back away briefly before letting alert expire.
+		local maxRise = ai.chaseJumpMaxDistance or 600
+		-- An empty route is valid when both actors share the same surface.
+		local routeMissing = graph and chasing and ai.route == nil
+		local postureBlockedAbove = playerAbove and posture
+			and posture.current ~= "stand"
+			and not physics:canResizeBodyHeight(id, posture.standHeight or 128)
+		local unreachable = chasing and (dy < -maxRise or routeMissing
+			or postureBlockedAbove
+			or (playerAbove and (ai.failedAboveJumps or 0) >= (ai.maxFailedAboveJumps or 1)))
+		if unreachable then
+			ai.unreachableTimer = (ai.unreachableTimer or 0) + dt
+		else
+			ai.unreachableTimer = 0
+			ai.fallbackTimer = nil
+		end
+		if chasing and (ai.unreachableTimer or 0) >= (ai.unreachableTimeout or 2.5) then
+			ai.fallbackTimer = (ai.fallbackTimer or (ai.fallbackDuration or 0.8)) - dt
+			if ai.fallbackTimer > 0 then
+				direction = dx >= 0 and -1 or 1
+			else
+				chasing = false
+				ai.alert = false
+				ai.chasing = false
+				ai.unreachableTimer = 0
+				ai.fallbackTimer = nil
+				ai.route = nil
+				ai.fromNode = nil
+				ai.targetNode = nil
+				ai.routeTimer = 0
 			end
 		end
 
@@ -283,24 +356,51 @@ function ZombieAI.update(world, dt, ctx)
 			id, direction, ai.obstacleProbe or 12, 16, 24,
 			hasPlayer and playerId or nil, true
 		)
+		-- Start obstacle jumps a little before the body reaches the wall. Keep
+		-- the normal close probe above for existing blocked/stuck behaviour.
+		local wallAhead = chasing and grounded and not onSlope and physics:hasBlockerAhead(
+			id, direction, ai.wallSensorProbe or 36, 16, 24,
+			hasPlayer and playerId or nil, true
+		)
+		local lowObstacleAhead = false
+		if wallAhead and posture and not playerAbove then
+			local sensorReach = ai.wallSensorProbe or 36
+			local standBlockedAhead = physics:hasHeadroomAhead(
+				id, direction, sensorReach, posture.standHeight or 128
+			)
+			local duckFitsAhead = standBlockedAhead
+				and not physics:hasHeadroomAhead(
+					id, direction, sensorReach, posture.duckHeight or 64
+				)
+			local layFitsAhead = standBlockedAhead
+				and not physics:hasHeadroomAhead(
+					id, direction, sensorReach, posture.layHeight or 32
+				)
+			lowObstacleAhead = standBlockedAhead and (duckFitsAhead or layFitsAhead)
+			if lowObstacleAhead then wallAhead = false end
+		end
 
 		-- A jump against a flat wall that made no horizontal progress marks
 		-- that obstacle as unclearable for a short time instead of retrying.
 		if ai.blockedJump and grounded and not ai.wasGrounded then
-			if blocked and not onSlope
+			if (blocked or wallAhead) and not onSlope
 				and math.abs(x - (ai.blockedJumpX or x)) < (ai.wallProgress or 16)
 			then
 				ai.wallCooldown = ai.wallFailTime or 1.5
+				if playerAbove then
+					ai.failedAboveJumps = (ai.failedAboveJumps or 0) + 1
+				end
 			end
 			ai.blockedJump = false
 		end
+		if not playerAbove then ai.failedAboveJumps = 0 end
 		ai.wasGrounded = grounded
 
 		-- A ram against another zombie or the player stops horizontal motion
 		-- without any fixture in the forward probe. Detect it from the result.
 		local intended = direction * speed
 		local zombieAhead = false
-		for _, other in ipairs(neighbors) do
+		for _, other in ipairs(nearby[id]) do
 			if other.id ~= id then
 				local dxOther = other.x - x
 				if dxOther * direction > 0
@@ -322,60 +422,50 @@ function ZombieAI.update(world, dt, ctx)
 		-- while a solid low ceiling ahead blocks standing; stand up once past.
 		local waitingLow = false
 		if posture and intent then
-			local needJump = chasing and grounded and noGround
-			local reach = ai.obstacleProbe or 12
-			local standBlocked = chasing and grounded and not ai.dropping and not needJump
-				and physics:hasHeadroomAhead(id, direction, reach, posture.standHeight or 128)
-			local duckFits = standBlocked
-				and not physics:hasHeadroomAhead(id, direction, reach, posture.duckHeight or 64)
-			local layFits = standBlocked
-				and not physics:hasHeadroomAhead(id, direction, reach, posture.layHeight or 32)
-
-			if standBlocked and (duckFits or layFits) then
-				waitingLow = true
-				intent.postureRequest = duckFits and "duck" or "lay"
+			if playerAbove then
+				if physics:canResizeBodyHeight(id, posture.standHeight or 128) then
+					intent.postureRequest = "stand"
+				else
+					intent.postureRequest = nil
+				end
 			else
-				intent.postureRequest = fittingPosture(physics, id, posture)
+				local needJump = chasing and grounded and noGround
+				local reach = ai.obstacleProbe or 12
+				local standBlocked = chasing and grounded and not ai.dropping and not needJump
+					and physics:hasHeadroomAhead(id, direction, reach, posture.standHeight or 128)
+				local duckFits = standBlocked
+					and not physics:hasHeadroomAhead(id, direction, reach, posture.duckHeight or 64)
+				local layFits = standBlocked
+					and not physics:hasHeadroomAhead(id, direction, reach, posture.layHeight or 32)
+
+				if standBlocked and (duckFits or layFits) then
+					waitingLow = true
+					intent.postureRequest = duckFits and "duck" or "lay"
+				else
+					intent.postureRequest = fittingPosture(physics, id, posture)
+				end
 			end
 		end
 
 		local canStand = not posture or posture.current == "stand"
-		local mayJump = canStand and not waitingLow
+		local mayJump = canStand and (playerAbove or (not waitingLow and not lowObstacleAhead))
 
-		-- Independent reaction to a nearby player jumping over/past this
-		-- zombie: one roll per jump, variable delay, chance of ignoring.
-		if ai.prevPlayerGrounded == nil then
-			ai.prevPlayerGrounded = playerGrounded
-		end
-		local playerJumpNow = mayJump and playerVel ~= nil
-			and ai.prevPlayerGrounded and not playerGrounded
+		-- A nearby player's takeoff can prompt one independent zombie reaction.
+		-- This observes motion only; zombie launch physics and tuning stay local.
+		local playerJumpNow = mayJump and chasing and playerVel ~= nil
+			and ai.prevPlayerGrounded == true and not playerGrounded
 			and playerVel.y < -(ai.reactMinJumpSpeed or 200)
 			and playerVel.x * -dx >= -40
 		ai.prevPlayerGrounded = playerGrounded
+		local reactTrigger = false
 		if playerJumpNow and ai.lastPlayerJumpTick ~= world.tick and ai.reactTimer <= 0 then
 			ai.lastPlayerJumpTick = world.tick
 			if math.abs(dx) <= (ai.reactRangeX or 140)
 				and math.abs(dy) <= (ai.reactRangeY or 160)
-				and math.random() < (ai.reactChance or 0.45)
+				and math.random() < (ai.reactChance or 0.10)
 			then
-				local rMin = ai.reactDelayMin or 0.08
-				local rMax = math.max(rMin, ai.reactDelayMax or 0.3)
-				ai.reactDelay = rMin + math.random() * (rMax - rMin)
-				ai.reactPending = true
-			end
-		end
-
-		local reactTrigger = false
-		if ai.reactPending then
-			ai.reactDelay = (ai.reactDelay or 0) - dt
-			if not mayJump or playerGrounded
-				or math.abs(dx) > (ai.reactRangeX or 140)
-				or math.abs(dy) > (ai.reactRangeY or 160) * 1.5
-			then
-				ai.reactPending = false
-			elseif ai.reactDelay <= 0 then
-				ai.reactPending = false
 				reactTrigger = grounded
+				if reactTrigger then direction = dx >= 0 and 1 or -1 end
 			end
 		end
 
@@ -400,7 +490,7 @@ function ZombieAI.update(world, dt, ctx)
 				if noGround or math.abs(x - launchX) <= (ai.edgeProbe or 16) + 28 then
 					jumpVY = chaseJumpVelocity(physics, id, ai, feetY - conn.targetY)
 				end
-			elseif (blocked or noGround) and playerFeetY then
+			elseif (blocked or wallAhead or noGround) and playerFeetY then
 				-- Local obstacle or gap while on the player's surface: jump
 				-- only when the player's level is within the chase jump limit.
 				jumpVY = chaseJumpVelocity(physics, id, ai, feetY - playerFeetY)
@@ -408,7 +498,7 @@ function ZombieAI.update(world, dt, ctx)
 			if jumpVY then
 				vy = jumpVY
 				ai.jumpCooldown = ai.jumpDelay or 0.7
-				if blocked and not noGround and not onSlope then
+				if (blocked or wallAhead) and not noGround and not onSlope then
 					ai.blockedJump = true
 					ai.blockedJumpX = x
 				end
@@ -430,7 +520,7 @@ function ZombieAI.update(world, dt, ctx)
 		end
 
 		if not waitingLow and ai.stuck >= (ai.stuckTime or 0.18) then
-			local stuckTargetY = conn and conn.targetY or playerFeetY
+			local stuckTargetY = conn and conn.targetY or (not playerAbove and playerFeetY or nil)
 			local stuckJumpVY = stuckTargetY
 				and chaseJumpVelocity(physics, id, ai, feetY - stuckTargetY)
 			if mayJump and chasing and grounded and stuckJumpVY
@@ -492,7 +582,7 @@ function ZombieAI.update(world, dt, ctx)
 		local speedScale = 1
 		local halfWidth = body.width / 2
 		local halfHeight = body.height / 2
-		for _, other in ipairs(neighbors) do
+		for _, other in ipairs(nearby[id]) do
 			if other.id ~= id and math.abs(y - other.y) < halfHeight + other.halfHeight then
 				local dxOther = x - other.x
 				local distance = math.abs(dxOther)

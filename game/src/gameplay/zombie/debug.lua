@@ -4,6 +4,7 @@
 local Vision = require("src.gameplay.zombie.vision")
 
 local Debug = {}
+local sightCache = {}
 
 local function drawWorldShape(data)
 	local shape = data.fixture:getShape()
@@ -22,10 +23,17 @@ local function drawWorldShape(data)
 	end
 end
 
-local function drawVision(physics, world, id, ai)
-	local polygon = Vision.polygon(physics, world, id, ai)
+local function drawVision(physics, world, id, ai, now)
+	local cached = sightCache[id]
+	if not cached or now >= cached.refreshAt then
+		cached = {
+			polygon = Vision.polygon(physics, world, id, ai),
+			refreshAt = now + 0.1,
+		}
+		sightCache[id] = cached
+	end
 	love.graphics.setColor(1, 1, 1, 0.5)
-	love.graphics.polygon("fill", polygon)
+	love.graphics.polygon("fill", cached.polygon)
 end
 
 local function planTarget(plan)
@@ -93,11 +101,14 @@ function Debug.draw(world, physics, config, ctx)
 		return
 	end
 	love.graphics.push()
+	local now = love.timer.getTime()
 
 	for id in world:query({ "zombieAI", "body", "position", "size" }) do
 		local ai = world:get(id, "zombieAI")
 		if not ai.alert then
-			drawVision(physics, world, id, ai)
+			drawVision(physics, world, id, ai, now)
+		else
+			sightCache[id] = nil
 		end
 	end
 

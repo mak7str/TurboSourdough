@@ -73,12 +73,12 @@ return {
 			shape = { type = "oval", segments = 8, color = { 0.85, 0.16, 0.16, 1 } },
 			velocity = { x = 0, y = 0 },
 			movement = {
-				maxSpeed = 140,
+				maxSpeed = 220,
 				-- Must exceed gravity along steep (~33 deg) slopes so zombies
 				-- can climb them instead of slipping in place.
-				acceleration = 3400,
-				deceleration = 3400,
-				airAcceleration = 1200,
+				acceleration = 2600,
+				deceleration = 3200,
+				airAcceleration = 1400,
 				airDeceleration = 1800,
 				-- Same slope mechanics as the player, same single tune.
 				slopes = Slopes,
@@ -110,7 +110,8 @@ return {
 				speedVariance = 0.18,
 				wanderTurnTime = 2.0,
 				-- Locomotion and jump execution (Section III).
-				jumpSpeed = 1666,
+				jumpSpeed = 1800,
+				wallSensorProbe = 36,
 				jumpPrepTime = 0.017,
 				landingTime = 0.10,
 				groundGrace = 0.06,
@@ -153,14 +154,6 @@ return {
 				progressResetDistance = 48,
 				chaseTurnThreshold = 180,
 				chaseJumpRangeX = 180,
-				-- Reaction to nearby player jumps.
-				reactRangeX = 150,
-				reactRangeY = 170,
-				reactChance = 0.45,
-				reactDelayMin = 0.06,
-				reactDelayMax = 0.28,
-				reactCooldown = 0.90,
-				reactMinJumpSpeed = 200,
 			},
 		},
 		physics = { fixedRotation = true, friction = 0 },
