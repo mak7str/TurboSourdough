@@ -14,6 +14,7 @@ local UINavigation = require("src.core.ui_navigation")
 
 local ControlBindings = require("src.gameplay.control_bindings")
 local GameplaySession = require("src.gameplay.session")
+local ZombieDebug = require("src.gameplay.zombie.debug")
 local Camera = require("src.core.camera")
 local ShapeGeometry = require("src.core.shape_geometry")
 
@@ -436,6 +437,12 @@ function Lobby:frameUpdate(frameDt)
 		return
 	end
 
+	if love.mouse.isDown(1) and not navigationHovered(self.navigationBar, mouseX, mouseY) then
+		local worldX = self.camera.x + mouseX / self.camera.scale
+		local worldY = self.camera.y + mouseY / self.camera.scale
+		self.gameplay:removeZombieAt(worldX, worldY)
+	end
+
 	self.navigationBar:updateLabels()
 	self.navigationBar:update(frameDt)
 
@@ -453,6 +460,10 @@ function Lobby:draw()
 	love.graphics.rectangle("fill", 0, 0, width, height)
 
 	self.camera:apply()
+
+	if config.ai.visible_sight or config.ai.debugVision or config.ai.debug then
+		ZombieDebug.draw(self.world, self.gameplay.physics, config.ai, self.gameplay)
+	end
 
 	for id in self.world:query({ "position", "size" }) do
 		local pos = self.world:get(id, "position")
@@ -544,7 +555,10 @@ function Lobby:draw()
 end
 
 function Lobby:mousepressed(x, y, button)
-	if button ~= 1 then
+	if button ~= 1 and button ~= 2 then
+		return
+	end
+	if button == 2 and self:hasOverlay() then
 		return
 	end
 
@@ -575,9 +589,23 @@ function Lobby:mousepressed(x, y, button)
 	end
 
 	local navHit = navigationHovered(self.navigationBar, x, y)
+	if button == 2 and navHit then
+		return
+	end
 	self.navHover = navHit
 	self:setFocus(navHit and FOCUS_MENU or FOCUS_GAMEPLAY)
 	self.keyboardNav = false
+
+	if not navHit then
+		local worldX = self.camera.x + x / self.camera.scale
+		local worldY = self.camera.y + y / self.camera.scale
+		if button == 2 then
+			self.gameplay:spawnZombie(worldX, worldY)
+		else
+			self.gameplay:removeZombieAt(worldX, worldY)
+		end
+		return
+	end
 
 	UINavigation.rows.mousepressed(self, x, y, {
 		rows = self.navigationBar.focusRows,

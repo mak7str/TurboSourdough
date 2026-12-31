@@ -17,6 +17,7 @@ local Movement = require("src.gameplay.systems.movement")
 local Stamina = require("src.gameplay.systems.stamina")
 local Jump = require("src.gameplay.systems.jump")
 local ZombieAI = require("src.gameplay.systems.zombie_ai")
+local ZombieGraph = require("src.gameplay.zombie.platform_graph")
 local Wrap = require("src.gameplay.systems.wrap")
 
 local Session = {}
@@ -63,6 +64,7 @@ function Session.new(level, settings)
 	end
 
 	self.zombieIds = {}
+	self.nextZombieNumber = 1
 	for _, placement in ipairs(self.level.zombies or {}) do
 		self.zombieIds[#self.zombieIds + 1] = Spawn.entity(
 			self.world,
@@ -70,9 +72,55 @@ function Session.new(level, settings)
 			placement,
 			self.physics
 		)
+		self.nextZombieNumber = self.nextZombieNumber + 1
 	end
 
+	-- Shared static surface graph for vertical route decisions; built once
+	-- per level from the existing physics surface spans.
+	local firstZombie = self.zombieIds[1]
+	self.zombieNav = {
+		graph = ZombieGraph.new(
+			self.world,
+			self.physics,
+			firstZombie and self.world:get(firstZombie, "zombieAI"),
+			firstZombie and self.world:get(firstZombie, "movement")
+		),
+	}
+
 	return self
+end
+
+function Session:spawnZombie(x, y)
+	local placement = {
+		id = string.format("runtime.zombie.%04d", self.nextZombieNumber),
+		position = { x = x, y = y },
+	}
+	self.nextZombieNumber = self.nextZombieNumber + 1
+
+	local id = Spawn.entity(
+		self.world,
+		self.level.zombieEntity or "entity.zombie.base",
+		placement,
+		self.physics
+	)
+	self.zombieIds[#self.zombieIds + 1] = id
+	return id
+end
+
+function Session:removeZombieAt(x, y)
+	for index = #self.zombieIds, 1, -1 do
+		local id = self.zombieIds[index]
+		if self.world:exists(id) and self.world:has(id, "position") and self.world:has(id, "size") then
+			local pos = self.world:get(id, "position")
+			local size = self.world:get(id, "size")
+			if x >= pos.x and x <= pos.x + size.width and y >= pos.y and y <= pos.y + size.height then
+				self:destroyEntity(id)
+				table.remove(self.zombieIds, index)
+				return id
+			end
+		end
+	end
+	return nil
 end
 
 function Session:fixedUpdate(dt, gameplayActive)
@@ -85,6 +133,7 @@ function Session:fixedUpdate(dt, gameplayActive)
 		physics = self.physics,
 		level = self.level,
 		playerId = self.playerId,
+		zombieNav = self.zombieNav,
 		jumpMechanic = self.settings and self.settings.jumpMechanic or config.jumpMechanic,
 	})
 end

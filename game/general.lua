@@ -135,6 +135,15 @@ config.audio = {
 	musicVolume = 0.65,
 }
 
+-- AI debug overlays (TASK VI.1, Section II and Section IX).
+-- visible_sight draws the actual raycast-clipped vision cone in white at 50% opacity.
+-- debug adds collision, ground, navigation, trajectory and state diagnostics.
+config.ai = {
+	visible_sight = true,
+	debugVision = false,
+	debug = false,
+}
+
 config.game = {
 	-- 120 simulation ticks/second is cheap and, with draw(alpha), looks
 	-- smooth even on a 300 Hz monitor. 1/420 was so small that a slow frame

@@ -1,0 +1,319 @@
+AI PERCEPTION & PROJECTIVE PATHFINDING
+OBJECTIVE
+
+Build a reusable environmental perception system for AI entities, using geometric queries and scheduled sensors.
+Zombies are the first users. Future enemies (soldiers, heavy units, etc.) must be able to reuse the same infrastructure.
+Core principle:
+Perception → Decision → Navigation → Locomotion → Physics
+Perception observes the environment.
+Decision-making determines behavioural intentions.
+Navigation evaluates possible routes.
+Locomotion executes movement.
+Physics handles simulation and collisions.
+This task establishes perception and basic local navigation. It does not implement a complete AI framework or soldier behaviour.
+
+SECTION I — ARCHITECTURE
+Proposed structure (adapt to existing project conventions):
+game/src/gameplay/ai/
+├── perception/
+│   ├── queries/
+│   │   ├── raycast.lua
+│   │   ├── shapecast.lua
+│   │   ├── overlap.lua
+│   │   └── trajectory.lua
+│   ├── scanners/
+│   │   ├── vision.lua
+│   │   ├── ground.lua
+│   │   ├── edge.lua
+│   │   ├── obstacle.lua
+│   │   └── jump.lua
+│   └── observation.lua
+├── navigation/
+│   └── navigation.lua
+└── AI_projective_pathfinding.lua
+
+Responsibilities:
+Coordinator: schedules scanners, manages observations and distributes results.
+Queries: shared, read-only geometric operations.
+Scanners: perform specific environmental detection.
+Observations: common format for scanner results.
+Navigation: interprets observations and produces movement intentions.
+Do not create every proposed module automatically. Implement only what is justified.
+
+SECTION II — SHARED GEOMETRIC QUERIES
+Provide reusable interfaces for:
+Query
+Purpose
+Raycast
+Vision, ground, edge and obstacle detection
+Shape query
+Character clearance and available movement space
+Overlap
+Detect geometry occupying an area
+Trajectory
+Predict movement paths and collisions
+Requirements:
+Reuse existing Box2D and physics functionality.
+Inspect existing collision queries before implementing anything.
+Avoid duplicated query logic.
+Keep queries read-only.
+Use broad-phase filtering where appropriate.
+Do not create a second collision engine.
+A ray detects obstruction along a line. It does not establish whether an entire character can fit through an opening.
+
+SECTION III — STANDARDISED OBSERVATIONS
+All scanners must return structured observations.
+Example:
+observation = {
+    detected = true,
+    entityID = 42,
+    position = { x = 450, y = 220 },
+    distance = 180,
+    timestamp = 12.5,
+    valid = true,
+}
+
+Adapt the structure to existing project conventions.
+Observations may contain scanner-specific information, such as:
+Surface normals.
+Collision geometry.
+Visibility polygons.
+Obstacle positions.
+Predicted trajectories.
+Potential landing positions.
+Every observation must provide:
+Detection result.
+Relevant target or geometry.
+Position where applicable.
+Timestamp or age.
+Validity status.
+Cache observations between scans. Invalidate outdated information when necessary, particularly after significant entity movement.
+Do not repeat geometric queries every time another system requests an observation.
+
+SECTION IV — SCANNERS
+Implement independent scanners using shared geometric queries.
+1. Vision
+Determine whether a target is actually visible.
+Requirements:
+Configurable viewing angle and distance.
+Direction based on entity orientation.
+Target detection.
+Collision-based occlusion.
+Return visible entity IDs and relevant geometry.
+Implement collision-clipped visibility geometry, not an unrestricted triangle.
+Suggested approach:
+Generate rays across the viewing angle.
+Cast against relevant collision geometry.
+Find the nearest obstruction for each ray.
+Terminate rays at their first obstruction.
+Connect endpoints to form a visibility polygon.
+Use actual collision geometry, not AABB approximations, for final visibility determination.
+AABB may be used for broad-phase filtering.
+Address potential missed narrow obstacles between rays. Start with reasonable ray density; investigate additional rays toward obstacle vertices or adaptive sampling if necessary.
+Define which collision categories block vision. One-way platforms must have configurable vision-blocking behaviour.
+A target is visible only if it is inside the viewing angle and distance and has unobstructed line of sight.
+2. Ground
+Detect supporting platforms and nearby ground.
+Return useful information such as:
+Ground position.
+Surface normal.
+Ground continuity.
+Supporting geometry.
+Reuse existing physics contact information where possible. Do not duplicate grounded-state calculations.
+3. Edge
+Detect approaching platform edges.
+Requirements:
+Forward-downward projections.
+Estimate distance to an edge.
+Detect ground discontinuities.
+Distinguish slopes from actual drops.
+Consider entity position and movement direction before classifying a drop as dangerous.
+4. Obstacle
+Detect geometry obstructing movement.
+Return:
+Obstacle position.
+Distance.
+Relevant collision information.
+Available clearance where applicable.
+Use raycasts for directional detection and shape/overlap queries when evaluating actual clearance.
+Detection does not automatically mean an obstacle is impassable.
+5. Jump
+Evaluate potential jump feasibility.
+Consider:
+Horizontal gap.
+Vertical difference.
+Existing jump parameters.
+Gravity and movement capabilities.
+Collision geometry.
+Potential landing surfaces.
+Available landing space.
+Trajectory obstructions.
+Use predictive trajectory calculations.
+Distinguish between reachable landings, obstructed trajectories and insufficient landing space.
+Prediction must never modify actual physics or directly issue jump commands.
+
+SECTION V — SCANNING SCHEDULE
+Avoid unnecessary calculations.
+Suggested initial vision frequencies:
+Awareness condition
+Frequency
+Unaware
+2 Hz
+Searching
+3 Hz
+Alerted
+5–10 Hz
+Other scanners should update according to relevance:
+Ground: reuse physics contact information.
+Edge: scan when approaching potential edges.
+Obstacle: scan when blocked or changing direction.
+Jump: scan when navigation considers a jump.
+Requirements:
+Independent scanner timers.
+Staggered updates between entities.
+Cached observations.
+Observation age and validity.
+Configurable frequencies.
+No unnecessary repeated queries.
+Do not introduce complicated optimisation systems before profiling demonstrates a need.
+
+SECTION VI — NAVIGATION
+Navigation consumes observations and produces movement intentions.
+Examples:
+Player on same platform: evaluate direct approach.
+Player above: inspect upward routes and jump feasibility.
+Player below: evaluate safe downward routes.
+Obstacle: consider posture adjustment or alternative routes.
+Gap: evaluate jump feasibility before attempting traversal.
+Start with local environmental awareness.
+Do not introduce sophisticated global pathfinding or complicated platform graphs prematurely.
+Navigation must not execute movement or bypass existing locomotion and physics systems.
+
+SECTION VII — REUSABILITY
+The perception system must work with different AI entity types.
+Do not hardcode scanner functionality specifically for zombies.
+Future applications include:
+Zombies
+Vision.
+Ground and edge awareness.
+Obstacle detection.
+Jump evaluation.
+Soldiers (future)
+Collision-aware vision.
+Target visibility.
+Last-known target position.
+Environmental awareness.
+Future soldier behaviour may introduce searching, combat, squad alerts and hearing.
+Do not implement these features in VI.2.
+Keep perception separate from awareness and behavioural decisions. Receiving an alert must not automatically mean an entity can see the player.
+
+SECTION VIII — EXPERIMENTAL ENTITY
+Create a temporary experimental zombie variant using:
+shape = {
+    type = "oval",
+    segments = 8,
+    color = { 0.15, 0.16, 0.96, 1 },
+},
+
+Preserve existing dimensions, collision geometry, movement parameters and spawning behaviour.
+Do not modify the shared base definition in a way that changes all existing zombies.
+Blue is a temporary visual identifier, not a gameplay property.
+
+SECTION IX — DEBUG VISUALIZATION
+Implement optional visualization of actual scanner geometry:
+Vision polygon and terminated rays.
+Ground projections.
+Edge projections.
+Obstacle detection.
+Predicted jump trajectory.
+Potential landing surfaces.
+Display useful diagnostic information:
+Entity ID.
+Scanner status.
+Observation age.
+Detection results.
+Navigation target.
+Global configuration:
+AI_DEBUG_PROJECTORS = true
+
+Requirements:
+Default colour: white, 50% opacity {1, 1, 1, 0.5}.
+Display actual implemented projection geometry, not approximations.
+Follow entity position and orientation.
+Keep rendering separate from scanner calculations.
+When disabled, draw nothing and perform no unnecessary debug-rendering work.
+Reuse existing debug infrastructure.
+
+SECTION X — IMPLEMENTATION ORDER
+Work sequentially. Verify each phase before proceeding.
+Phase 1 — Inspection
+Inspect ECS, physics, collision queries, movement, entities and debugging.
+Identify reusable functionality and missing capabilities.
+Phase 2 — Query infrastructure
+Implement only necessary shared geometric queries.
+Verify their results independently.
+Phase 3 — Observations
+Implement common observation format, caching, validity and timestamps.
+Implement independent, staggered scanner scheduling.
+Phase 4 — Vision
+Implement directional detection and collision-clipped visibility.
+Verify distance, angle, target visibility and obstacle occlusion.
+Implement debug visualization.
+Phase 5 — Ground and edge
+Verify flat surfaces, slopes, platform intersections and edges.
+Phase 6 — Obstacles
+Verify geometric detection and clearance evaluation.
+Phase 7 — Jump
+Verify predicted trajectories against actual physics.
+Phase 8 — Navigation
+Connect observations to existing zombie AI and movement intentions.
+Implement basic local environmental awareness only.
+
+IMPLEMENTATION RESTRICTIONS
+Inspect the repository before implementation.
+Preserve ECS and ID-based entity management.
+Keep perception reusable across entity types.
+Do not rewrite unrelated gameplay systems.
+Do not unnecessarily modify physics.lua or movement.lua.
+Do not duplicate collision or query functionality.
+Do not introduce a second physics engine.
+Scanners must not execute movement.
+Do not embed enemy-specific behaviour in generic scanners.
+Do not scan everything every frame.
+Do not trust outdated observations.
+Avoid unnecessary abstractions and premature optimisation.
+Preserve spawning and animation integration.
+Keep the experimental entity separate from the shared base definition.
+Do not implement soldier behaviour or squad communication.
+If existing architecture prevents implementation, explain the limitation before making invasive changes.
+Adapt proposed filenames and structure to existing conventions without changing the intended responsibilities.
+
+ACCEPTANCE CRITERIA
+Reusable geometric query infrastructure.
+Consistent, timestamped scanner observations.
+Directional vision with collision-based occlusion.
+Visibility geometry respects actual collision shapes.
+Ground and edge detection work on slopes and platforms.
+Obstacles are identified geometrically.
+Potential jumps are evaluated before execution.
+Scanning is scheduled, staggered and cached.
+Navigation consumes observations without controlling physics directly.
+Debug visualization represents actual scanner geometry.
+Debugging can be globally disabled.
+Existing gameplay, ECS and spawning remain functional.
+Verify every scanner independently. Working perception does not automatically prove successful navigation.
+
+FINAL REPORT
+Report:
+Architecture and data flow.
+Files created, modified and removed.
+Geometric queries implemented and reused.
+Observation format and caching.
+Scanner scheduling and performance.
+Vision and collision-occlusion implementation.
+Experimental entity changes.
+Physics/movement modifications and justification.
+Tests performed and actual results.
+Known limitations and deferred features.
+Clearly distinguish implemented, tested and untested functionality.
+

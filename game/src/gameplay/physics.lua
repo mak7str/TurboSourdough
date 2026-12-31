@@ -489,13 +489,27 @@ function Physics:hasStaticInBox(left, top, right, bottom, ignoreId, ignoreOneWay
 				found = true
 			end
 		end
+		return true -- keep iterating; LÖVE stops on a falsy callback result
 	end)
 	return found
 end
 
+-- Does a solid ceiling above the body prevent it from occupying `height`?
+-- Used to confirm that standing up is physically safe (including one-way
+-- ceilings, which are visually solid even though collision is one-sided).
+function Physics:hasHeadroom(id, height, ignoreOneWay)
+	local data = self.world:get(id, "body")
+	local cx, feetY = data.object:getX(), data.object:getY() + data.height / 2
+	local halfW = data.width / 2 - 2
+	-- Bodies settle a few pixels into the floor; inset the bottom enough that
+	-- the supporting floor is never mistaken for a ceiling.
+	return self:hasStaticInBox(cx - halfW, feetY - height, cx + halfW, feetY - 10, id, ignoreOneWay)
+end
+
 -- Does a solid ceiling just ahead block a collider of `height` standing on the
 -- ground? Used to decide whether ducking/laying can actually get past a wall.
-function Physics:hasHeadroomAhead(id, direction, reach, height)
+-- One-way platforms count as ceilings unless explicitly ignored.
+function Physics:hasHeadroomAhead(id, direction, reach, height, ignoreOneWay)
 	local data = self.world:get(id, "body")
 	local x, y = data.object:getX(), data.object:getY()
 	local feetY = y + data.height / 2
@@ -503,15 +517,80 @@ function Physics:hasHeadroomAhead(id, direction, reach, height)
 	local front = x + direction * (halfW + (reach or 12))
 	local left = math.min(x + direction * (halfW - 2), front + direction * 6)
 	local right = math.max(x + direction * (halfW - 2), front + direction * 6)
-	return self:hasStaticInBox(left, feetY - height, right, feetY - 2, id, true)
+	-- Same floor inset as hasHeadroom: resting bodies sink a few pixels.
+	return self:hasStaticInBox(left, feetY - height, right, feetY - 10, id, ignoreOneWay)
+end
+
+-- Read-only ray against static geometry. Returns the nearest hit as
+-- { fraction, x, y, owner } or nil. One-way platforms are ignored by default;
+-- pass ignoreOneWay = false to let them block.
+function Physics:rayCastStatic(fromX, fromY, toX, toY, ignoreOneWay)
+	local hit
+	self.physicsWorld:rayCast(fromX, fromY, toX, toY, function(fixture, x, y, _, _, fraction)
+		local owner = fixture:getUserData()
+		if type(owner) == "number" and self.world:exists(owner)
+			and self.world:has(owner, "static")
+		then
+			if not ignoreOneWay or not self.world:get(owner, "body").oneWay then
+				if not hit or fraction < hit.fraction then
+					hit = { fraction = fraction, x = x, y = y, owner = owner }
+				end
+				return fraction -- clip the ray, keep looking for closer hits
+			end
+		end
+		return -1 -- ignore non-static / one-way fixtures and keep casting
+	end)
+	return hit
+end
+
+-- Uppermost walkable surface edge of a static body in world coordinates.
+-- Returns { x1, y1, x2, y2, left, right, top, bottom, slope, oneWay, id }
+-- so navigation can treat flat platforms and ramps uniformly.
+function Physics:getSurfaceSpan(id)
+	local body = self.world:has(id, "body") and self.world:get(id, "body") or nil
+	if not body then return nil end
+	local vertices = entityShapeVertices(self.world, id, body.width, body.height)
+	local world = worldVertices(body.object, vertices)
+	local best
+	for i = 1, #world, 2 do
+		local nextIndex = i + 2
+		if nextIndex > #world then nextIndex = 1 end
+		local x1, y1 = world[i], world[i + 1]
+		local x2, y2 = world[nextIndex], world[nextIndex + 1]
+		local dx, dy = x2 - x1, y2 - y1
+		local length = math.sqrt(dx * dx + dy * dy)
+		if length > 1 then
+			local nx, ny = -dy / length, dx / length
+			if ny > 0 then nx, ny = -nx, -ny end
+			local avgY = (y1 + y2) / 2
+			if ny <= -0.5 and (
+				not best
+				or avgY < best.avgY - 0.5
+				or (math.abs(avgY - best.avgY) <= 0.5 and length > best.length)
+			) then
+				best = {
+					id = id,
+					x1 = x1, y1 = y1, x2 = x2, y2 = y2,
+					left = math.min(x1, x2), right = math.max(x1, x2),
+					top = math.min(y1, y2), bottom = math.max(y1, y2),
+					slope = math.abs(y2 - y1) > 1,
+					oneWay = body.oneWay == true,
+					avgY = avgY,
+					length = length,
+				}
+			end
+		end
+	end
+	return best
 end
 
 -- Is there ground just ahead of this entity's feet? Used to turn at ledges.
+-- Looks slightly upward too so uphill slopes count as walkable ground.
 function Physics:hasGroundAhead(id, direction, ahead, depth)
 	local data = self.world:get(id, "body")
 	local probeX = data.object:getX() + direction * (data.width / 2 + (ahead or 12))
 	local feetY = data.object:getY() + data.height / 2
-	return self:hasStaticInBox(probeX - 4, feetY + 2, probeX + 4, feetY + (depth or 20), id)
+	return self:hasStaticInBox(probeX - 4, feetY - 24, probeX + 4, feetY + (depth or 20), id)
 end
 
 -- Anything solid at body height in front of an actor: walls, other zombies,
@@ -535,9 +614,12 @@ function Physics:hasBlockerAhead(id, direction, reach, topInset, bottomInset, pl
 				self.world:has(owner, "static")
 				or self.world:has(owner, "zombieAI")
 			)
+			-- Uphill slopes are walkable ground, not walls to jump at.
+			and not (self.world:has(owner, "shape") and self.world:get(owner, "shape").type == "slope")
 		then
 			blocked = true
 		end
+		return true -- keep iterating; LÖVE stops on a falsy callback result
 	end)
 
 	return blocked

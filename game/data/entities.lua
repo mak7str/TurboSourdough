@@ -74,41 +74,93 @@ return {
 			velocity = { x = 0, y = 0 },
 			movement = {
 				maxSpeed = 140,
-				acceleration = 1800,
-				deceleration = 2400,
+				-- Must exceed gravity along steep (~33 deg) slopes so zombies
+				-- can climb them instead of slipping in place.
+				acceleration = 3400,
+				deceleration = 3400,
+				airAcceleration = 1200,
+				airDeceleration = 1800,
 				-- Same slope mechanics as the player, same single tune.
 				slopes = Slopes,
 			},
 			health = { current = 100, max = 100 },
 			posture = PostureTuning,
 			intent = {
-				moveX = 0, sprintHeld = false, jumpPressed = false,
-				jumpHeld = false, jumpReleased = false,
+				moveX = 0,
+				sprintHeld = false,
+				jumpPressed = false,
+				jumpHeld = false,
+				jumpReleased = false,
 				postureRequest = nil,
 			},
 			zombieAI = {
+				-- Direction and vision (Section II). sightRadius is used only
+				-- to maintain (or lose) an existing chase; visionRange bounds
+				-- the directional vision cone used for initial detection.
 				direction = -1,
-				sightRadius = 1000,
-				chaseMultiplier = 2.5,
+				sightRadius = 2000,
+				visionRange = 1000,
+				visionHalfAngle = 60,
+				visionOcclusion = true,
+				visionBlockOneWay = false,
+				visionSamples = 16,
+				-- Pursuit speeds (Section VI).
+				chaseMultiplier = 2.4,
+				wanderSpeedFactor = 0.45,
 				speedVariance = 0.18,
-				edgeProbe = 18,
-				groundProbe = 24,
-				obstacleProbe = 12,
-				jumpSpeed = love.math.random(1300, 1700),
-				jumpDelay = 0.7,
-				turnDelay = 0.25,
+				wanderTurnTime = 2.0,
+				-- Locomotion and jump execution (Section III).
+				jumpSpeed = 1666,
+				jumpPrepTime = 0.017,
+				landingTime = 0.10,
+				groundGrace = 0.06,
+				-- Navigation probes and reach limits (Sections IV, VII).
+				edgeProbe = 16,
+				groundProbe = 30,
+				obstacleProbe = 14,
+				jumpReachFactor = 0.80,
+				jumpHeightFactor = 0.85,
+				-- Maximum vertical jump distance allowed while chasing (px).
+				chaseJumpMaxDistance = 600,
+				maxSafeFall = 720,
+				wallFailTime = 1.2,
+				wallRetryTime = 0.45,
+				wallProgress = 14,
+				postureProgressTime = 0.30,
+				postureMinProgress = 6,
+				-- Player-confirmed one-way drops (Section VII).
+				dropMinDy = 60,
+				dropRangeX = 110,
+				dropRangeY = 340,
+				dropSettleSpeed = 80,
+				dropConfirmTime = 0.10,
+				dropDelayMin = 0.04,
+				dropDelayMax = 0.18,
+				dropHoldTime = 0.30,
+				-- Stuck detection (Section VIII).
+				stuckTime = 0.35,
+				stuckMinProgress = 8,
+				stuckRecoverTime = 0.40,
 				backoffTime = 0.35,
-				stuckTime = 0.18,
-				-- Relax one-way AABB contact immediately when the player is
-				-- clearly below nearby, so zombies follow through instead of
-				-- waiting at the edge.
-				dropMinDy = 64,
-				dropRangeX = 96,
-				dropRangeY = 320,
-				dropHoldTime = 0.3,
-				-- Crawl (duck) or lay only when a solid non-AABB wall ahead
-				-- blocks a standing zombie from reaching the nearby player.
-				postureRange = 400,
+				routeRefreshTime = 0.20,
+				-- Give up an unreachable chase (too high, or repeated failed
+				-- attempts / no progress) and investigate the last reachable
+				-- sighting for a short time.
+				investigateTime = 3.5,
+				investigateTurnTime = 1.5,
+				maxFailedJumps = 5,
+				chaseStallTime = 7.0,
+				progressResetDistance = 48,
+				chaseTurnThreshold = 180,
+				chaseJumpRangeX = 180,
+				-- Reaction to nearby player jumps.
+				reactRangeX = 150,
+				reactRangeY = 170,
+				reactChance = 0.45,
+				reactDelayMin = 0.06,
+				reactDelayMax = 0.28,
+				reactCooldown = 0.90,
+				reactMinJumpSpeed = 200,
 			},
 		},
 		physics = { fixedRotation = true, friction = 0 },
