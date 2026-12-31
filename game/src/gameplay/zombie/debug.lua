@@ -96,7 +96,9 @@ function Debug.draw(world, physics, config, ctx)
 
 	for id in world:query({ "zombieAI", "body", "position", "size" }) do
 		local ai = world:get(id, "zombieAI")
-		drawVision(physics, world, id, ai)
+		if not ai.alert then
+			drawVision(physics, world, id, ai)
+		end
 	end
 
 	if config.debug then

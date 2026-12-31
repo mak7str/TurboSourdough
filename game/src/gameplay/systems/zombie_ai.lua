@@ -88,7 +88,54 @@ function ZombieAI.update(world, dt, ctx)
 	local playerGrounded = hasPlayer and physics:isSurfaceGrounded(playerId)
 	local playerFeetY = hasPlayer and world:get(playerId, "position").y + world:get(playerId, "size").height
 		or nil
+	local playerX, playerY
+	if hasPlayer then playerX, playerY = centre(world, playerId) end
 	local graph = ctx.zombieNav and ctx.zombieNav.graph
+	-- Snapshot the flock before steering so each zombie sees the same neighbor
+	-- positions during this tick (the physics step runs after this system).
+	local neighbors = {}
+	for otherId in world:query({ "zombieAI", "body", "position", "size" }) do
+		local otherBody = world:get(otherId, "body")
+		local ox, oy = centre(world, otherId)
+		neighbors[#neighbors + 1] = {
+			id = otherId, x = ox, y = oy,
+			halfWidth = otherBody.width / 2,
+			halfHeight = otherBody.height / 2,
+		}
+	end
+	local propagatedAlert, visionResults = {}, {}
+	if hasPlayer then
+		local queue = {}
+		for _, other in ipairs(neighbors) do
+			local otherAI = world:get(other.id, "zombieAI")
+			local vision = Vision.check(physics, world, other.id, playerId, otherAI)
+			visionResults[other.id] = vision
+			local dx, dy = playerX - other.x, playerY - other.y
+			if vision.detected or (otherAI.alert
+				and math.sqrt(dx * dx + dy * dy) <= (otherAI.sightRadius or 1000))
+			then
+				propagatedAlert[other.id] = true
+				queue[#queue + 1] = other
+			end
+		end
+		-- Alert spreads through nearby zombies, including multi-zombie chains.
+		local cursor = 1
+		while cursor <= #queue do
+			local source = queue[cursor]
+			cursor = cursor + 1
+			local sourceAI = world:get(source.id, "zombieAI")
+			local radius = sourceAI.alertRadius or 300
+			for _, other in ipairs(neighbors) do
+				if not propagatedAlert[other.id] then
+					local dx, dy = other.x - source.x, other.y - source.y
+					if dx * dx + dy * dy <= radius * radius then
+						propagatedAlert[other.id] = true
+						queue[#queue + 1] = other
+					end
+				end
+			end
+		end
+	end
 
 	for id in world:query({ "zombieAI", "body", "movement", "velocity", "position", "size" }) do
 		local ai = world:get(id, "zombieAI")
@@ -108,7 +155,7 @@ function ZombieAI.update(world, dt, ctx)
 		-- Vision checks run only while unalerted. Once chasing, sightRadius is
 		-- the sole distance limit for maintaining the chase; exceeding it ends
 		-- the chase without re-checking the cone or line of sight.
-		local wasChasing = ai.alert == true
+		local wasChasing = ai.alert == true or propagatedAlert[id] == true
 		local chasing = false
 		local direction = ai.direction or -1
 		local px, py = 0, 0
@@ -116,11 +163,14 @@ function ZombieAI.update(world, dt, ctx)
 		if hasPlayer then
 			px, py = centre(world, playerId)
 			dx, dy = px - x, py - y
-			if wasChasing then
+			if propagatedAlert[id] then
+				chasing = true
+				ai.visionDetected = nil
+			elseif wasChasing then
 				chasing = math.sqrt(dx * dx + dy * dy) <= (ai.sightRadius or 1000)
 				ai.visionDetected = nil
 			else
-				local vision = Vision.check(physics, world, id, playerId, ai)
+				local vision = visionResults[id] or Vision.check(physics, world, id, playerId, ai)
 				ai.visionDetected = vision.detected
 				ai.visionInCone = vision.inCone
 				ai.visionOccluded = vision.occluded
@@ -231,7 +281,7 @@ function ZombieAI.update(world, dt, ctx)
 		)
 		local blocked = physics:hasBlockerAhead(
 			id, direction, ai.obstacleProbe or 12, 16, 24,
-			hasPlayer and playerId or nil
+			hasPlayer and playerId or nil, true
 		)
 
 		-- A jump against a flat wall that made no horizontal progress marks
@@ -249,7 +299,20 @@ function ZombieAI.update(world, dt, ctx)
 		-- A ram against another zombie or the player stops horizontal motion
 		-- without any fixture in the forward probe. Detect it from the result.
 		local intended = direction * speed
-		if math.abs(intended) > 20 and math.abs(velocity.x) < math.abs(intended) * 0.25 then
+		local zombieAhead = false
+		for _, other in ipairs(neighbors) do
+			if other.id ~= id then
+				local dxOther = other.x - x
+				if dxOther * direction > 0
+					and dxOther * dxOther < (body.width / 2 + other.halfWidth + 32) ^ 2
+					and math.abs(y - other.y) < body.height / 2 + other.halfHeight
+				then
+					zombieAhead = true
+					break
+				end
+			end
+		end
+		if not zombieAhead and math.abs(intended) > 20 and math.abs(velocity.x) < math.abs(intended) * 0.25 then
 			ai.stuck = (ai.stuck or 0) + dt
 		else
 			ai.stuck = 0
@@ -423,6 +486,25 @@ function ZombieAI.update(world, dt, ctx)
 
 		local tuning = movement.slopes or {}
 		local target = direction * speed
+		-- Slow down when moving toward another zombie on the same vertical
+		-- band. Keep the chosen direction unchanged so separation never feeds
+		-- into obstacle or stuck handling (and therefore cannot cause a jump).
+		local speedScale = 1
+		local halfWidth = body.width / 2
+		local halfHeight = body.height / 2
+		for _, other in ipairs(neighbors) do
+			if other.id ~= id and math.abs(y - other.y) < halfHeight + other.halfHeight then
+				local dxOther = x - other.x
+				local distance = math.abs(dxOther)
+				local clearance = halfWidth + other.halfWidth
+				local approach = dxOther * direction < 0
+				if approach and distance < clearance + 96 then
+					local scale = math.max(0, math.min(1, (distance - clearance) / 96))
+					speedScale = math.min(speedScale, scale)
+				end
+			end
+		end
+		target = target * speedScale
 		if onSlopeAxis then
 			target = Slope.targetSpeed(target, axisY, tuning)
 		end

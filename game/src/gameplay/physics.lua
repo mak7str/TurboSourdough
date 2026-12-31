@@ -329,6 +329,13 @@ function Physics:createBody(id, options)
 	fixture:setFriction(options.friction or (isStatic and 0.4 or 0))
 	fixture:setRestitution(options.restitution or 0)
 	fixture:setUserData(id)
+	-- Zombies steer around one another instead of physically blocking each
+	-- other. Category 2 is reserved for zombies; mask it out while retaining
+	-- collisions with the player and level geometry (default category 1).
+	if self.world:has(id, "zombieAI") then
+		fixture:setCategory(2)
+		fixture:setMask(2)
+	end
 
 	self.world:add(id, "body", {
 		object = body,
@@ -595,7 +602,7 @@ end
 
 -- Anything solid at body height in front of an actor: walls, other zombies,
 -- or the one-way platforms. The player is ignored so zombies can chase it.
-function Physics:hasBlockerAhead(id, direction, reach, topInset, bottomInset, playerId)
+function Physics:hasBlockerAhead(id, direction, reach, topInset, bottomInset, playerId, ignoreZombies)
 	local data = self.world:get(id, "body")
 	local x, y = data.object:getX(), data.object:getY()
 	local halfW = data.width / 2
@@ -612,7 +619,7 @@ function Physics:hasBlockerAhead(id, direction, reach, topInset, bottomInset, pl
 			owner ~= id and owner ~= playerId and self.world:exists(owner)
 			and (
 				self.world:has(owner, "static")
-				or self.world:has(owner, "zombieAI")
+				or (not ignoreZombies and self.world:has(owner, "zombieAI"))
 			)
 			-- Uphill slopes are walkable ground, not walls to jump at.
 			and not (self.world:has(owner, "shape") and self.world:get(owner, "shape").type == "slope")
